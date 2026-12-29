@@ -1,0 +1,19 @@
+{% extends "shop/base.html" %}
+{% block title %}رفع التصميم{% endblock %}
+{% block content %}
+<h1>رفع التصميم المعتمد</h1>
+{% if error %}
+<p class="error">{{ error }}</p>
+{% endif %}
+<form method="post" action="{% url 'shop:design_upload' %}" enctype="multipart/form-data">
+  {% csrf_token %}
+  <label for="id_design_file">ملف التصميم (PDF أو PNG أو JPG)</label>
+  <input id="id_design_file" type="file" name="design_file" accept=".pdf,.png,.jpg,.jpeg" required>
+  <label for="id_width_mm">العرض (مم)</label>
+  <input id="id_width_mm" type="number" name="width_mm" min="1" value="{{ width_value }}" required>
+  <label for="id_height_mm">الارتفاع (مم)</label>
+  <input id="id_height_mm" type="number" name="height_mm" min="1" value="{{ height_value }}" required>
+  <p class="secondary">للملفات PDF يُقرأ المقاس تلقائياً من الصفحة. بالنسبة إلى PNG أو JPG، يُرجى إدخال العرض والارتفاع بالملم.</p>
+  <button class="primary" type="submit">التالي</button>
+</form>
+{% endblock %}

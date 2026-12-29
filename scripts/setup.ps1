@@ -29,6 +29,7 @@ if (-not (Test-Path $envFile)) {
         "SHOP_FILES_DIR=$DataDir"
         "SHOP_LOG_DIR=$LogDir"
         "SHOP_DEMO_BANNER=False"
+        "DESIGN_UPLOAD_ENABLED=False"
         "SHOP_OFFSITE_DIR="
     ) | Set-Content -Path $envFile -Encoding ASCII
 }

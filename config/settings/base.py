@@ -175,6 +175,12 @@ SHOP_DEMO_BANNER = os.environ.get("SHOP_DEMO_BANNER", "false").strip().lower() i
     "on",
 }
 SHOP_DEMO_BANNER_TEXT = "نسخة تجريبية، البيانات للعرض فقط"
+DESIGN_UPLOAD_ENABLED = os.environ.get("DESIGN_UPLOAD_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

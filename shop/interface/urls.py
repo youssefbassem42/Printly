@@ -16,6 +16,7 @@ urlpatterns: list[URLPattern] = [
     path("", views.new_order, name="new_order"),
     path("orders/new/customer/", views.customer, name="customer"),
     path("orders/new/card-data/", views.card_data, name="card_data"),
+    path("orders/new/design-upload/", views.upload_design, name="design_upload"),
     path("orders/new/confirm/", views.confirm, name="confirm"),
     path("orders/new/quantity-paper/", views.quantity_paper, name="quantity_paper"),
     path("orders/<int:order_id>/price/", views.price, name="price"),

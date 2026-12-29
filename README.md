@@ -49,6 +49,9 @@ git-ignored. The important variables:
   generated files, and logs.
 - `SHOP_DEMO_BANNER`: `True` only for the demo; displays the exact Arabic banner
   `نسخة تجريبية، البيانات للعرض فقط` at the top of every screen.
+- `DESIGN_UPLOAD_ENABLED`: `False` by default; `True` only for the design-upload
+  demo, replacing the template card-data screen with an upload screen for the
+  finished Photoshop-exported design.
 - `SHOP_OFFSITE_DIR`: existing Google Drive synced folder for the off-machine copy.
 
 ## Scheduled tasks and backup
@@ -72,9 +75,10 @@ install replaces the local timing.
 ## Local demo only
 
 The demo runs the same code with configuration only. On a machine with sample
-data, set `.env` to `DJANGO_DEBUG=False`, `SHOP_DEMO_BANNER=True`, a generated
-`DJANGO_SECRET_KEY`, and local allowed hosts, then run `scripts\run.ps1`. Verify
-the banner is visible at `http://127.0.0.1:8000/`.
+data, set `.env` to `DJANGO_DEBUG=False`, `SHOP_DEMO_BANNER=True`,
+`DESIGN_UPLOAD_ENABLED=True`, a generated `DJANGO_SECRET_KEY`, and local allowed
+hosts, then run `scripts\run.ps1`. Verify the banner is visible at
+`http://127.0.0.1:8000/`.
 
 If remote viewing is needed, a temporary Cloudflare quick tunnel can expose the
 loopback server without a hosting account:

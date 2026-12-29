@@ -13,8 +13,9 @@ from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
 from datetime import date, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+import fitz
 from django.conf import settings as django_settings
 from django.db import transaction
 from django.utils import timezone
@@ -36,21 +37,31 @@ from shop.adapters.db.models import (
 )
 from shop.adapters.db.models import Order as Order
 from shop.adapters.db.models import PreviewVersion as PreviewVersion
-from shop.adapters.printing import (
-    PrinterUnavailable,
-)
+from shop.adapters.printing import PrinterUnavailable
 from shop.adapters.printing import printing_available as system_printing_available
 from shop.adapters.printing import send_to_default_printer as system_send_to_default_printer
+from shop.adapters.render.design_pdf import design_effective_dpi as design_effective_dpi_file
 from shop.adapters.render.design_pdf import (
-    design_effective_dpi as design_effective_dpi_file,
+    render_design_file,
+    render_design_preview,
 )
-from shop.adapters.render.design_pdf import render_design_file, render_design_preview
 from shop.adapters.render.invoice_pdf import render_invoice
 from shop.adapters.render.print_pdf import (
     imposition_result_from_payload,
     render_print_file,
     sheet_size_from_request_payload,
 )
+from shop.domain.imposition import (
+    Constraints,
+    ImpositionRequest,
+    ImpossibleLayout,
+    Item,
+    Margins,
+    impose,
+)
+
+_MM_PER_INCH = 25.4
+_POINTS_PER_INCH = 72
 
 
 def now() -> datetime:
@@ -378,6 +389,74 @@ def design_effective_dpi(design: Design) -> int | None:
         int(design.width_mm),
         int(design.height_mm),
     )
+
+
+# --- Design upload (DESIGN_UPLOAD_ENABLED demo) -----------------------------
+
+_UPLOAD_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
+
+
+def save_uploaded_design(uploaded_file: Any) -> str:
+    """Store an uploaded design file under shop files and return its path."""
+    upload_dir = shop_files_dir() / "design_uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    out_path = upload_dir / uploaded_file.name
+    with out_path.open("wb") as destination:
+        for chunk in uploaded_file.chunks():
+            destination.write(chunk)
+    return str(out_path)
+
+
+def read_pdf_size_mm(file_path: str) -> tuple[int, int]:
+    """Return the first page size of a PDF as (width_mm, height_mm)."""
+    document = fitz.open(file_path)
+    try:
+        page = document[0]
+        width_pt = float(page.rect.width)
+        height_pt = float(page.rect.height)
+    finally:
+        document.close()
+    width_mm = round(width_pt * _MM_PER_INCH / _POINTS_PER_INCH)
+    height_mm = round(height_pt * _MM_PER_INCH / _POINTS_PER_INCH)
+    if width_mm <= 0 or height_mm <= 0:
+        raise ValueError("PDF page size is not valid")
+    return width_mm, height_mm
+
+
+def design_fits_sheet(width_mm: int, height_mm: int) -> bool:
+    """Return whether a single card of the given size fits the current sheet."""
+    sheet_size = active_sheet_size()
+    settings_row = get_shop_settings()
+    if sheet_size is None or settings_row is None:
+        return False
+    margins = settings_row.margins or {}
+    try:
+        impose(
+            ImpositionRequest(
+                sheet_width_mm=int(sheet_size.width_mm),
+                sheet_height_mm=int(sheet_size.height_mm),
+                items=[
+                    Item(
+                        design_id=1,
+                        width_mm=width_mm,
+                        height_mm=height_mm,
+                        quantity=1,
+                    )
+                ],
+                constraints=Constraints(
+                    margins_mm=Margins(
+                        top_mm=int(margins.get("top_mm", 6)),
+                        right_mm=int(margins.get("right_mm", 6)),
+                        bottom_mm=int(margins.get("bottom_mm", 6)),
+                        left_mm=int(margins.get("left_mm", 6)),
+                    ),
+                    gap_mm=int(settings_row.gap_mm),
+                ),
+            )
+        )
+        return True
+    except ImpossibleLayout:
+        return False
 
 
 def design_preview_data_uri(design_file: str) -> str:

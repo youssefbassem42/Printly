@@ -6,10 +6,12 @@ and render templates. No business rule and no ORM query lives here.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict, cast
 
+from django.conf import settings as django_settings
 from django.contrib.auth.decorators import login_required
 from django.http import (
     Http404,
@@ -62,6 +64,9 @@ class _Draft(TypedDict, total=False):
     card_data: dict[str, str]
     confirmed: bool
     order_id: int
+    design_file: str
+    design_width_mm: int
+    design_height_mm: int
 
 
 def _login_required(view: _View) -> _View:
@@ -98,6 +103,26 @@ def _draft_customer_id(draft: _Draft) -> int | None:
     value: object = draft.get("customer_id")
     if isinstance(value, int) and not isinstance(value, bool):
         return value
+    return None
+
+
+def _draft_design_file(draft: _Draft) -> str | None:
+    value: object = draft.get("design_file")
+    return str(value) if isinstance(value, str) else None
+
+
+def _draft_design_dimensions(draft: _Draft) -> tuple[int, int] | None:
+    width = draft.get("design_width_mm")
+    height = draft.get("design_height_mm")
+    if (
+        isinstance(width, int)
+        and not isinstance(width, bool)
+        and isinstance(height, int)
+        and not isinstance(height, bool)
+        and width > 0
+        and height > 0
+    ):
+        return width, height
     return None
 
 
@@ -211,6 +236,8 @@ def customer(request: HttpRequest) -> HttpResponse:
 
 @_login_required
 def card_data(request: HttpRequest) -> HttpResponse:
+    if django_settings.DESIGN_UPLOAD_ENABLED:
+        return redirect("shop:design_upload")
     draft = _session_draft(request)
     if not draft.get("card_type") or _draft_customer_id(draft) is None:
         return redirect("shop:new_order")
@@ -246,11 +273,138 @@ def card_data(request: HttpRequest) -> HttpResponse:
     return render(request, "shop/card_data.html", context)
 
 
+_DESIGN_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg"}
+
+
+@_login_required
+def upload_design(request: HttpRequest) -> HttpResponse:
+    if not django_settings.DESIGN_UPLOAD_ENABLED:
+        return redirect("shop:card_data")
+    draft = _session_draft(request)
+    if not draft.get("card_type") or _draft_customer_id(draft) is None:
+        return redirect("shop:new_order")
+
+    if _draft_design_file(draft) and _draft_design_dimensions(draft) is not None:
+        return redirect("shop:confirm")
+
+    def _render_upload(
+        *,
+        error: str | None = None,
+        width_value: str = "100",
+        height_value: str = "70",
+    ) -> HttpResponse:
+        context = _screen_context(
+            step=3,
+            customer_name=str(draft.get("customer_name", "")),
+            back_url=reverse("shop:customer"),
+        )
+        if error is not None:
+            context["error"] = error
+        context["width_value"] = width_value
+        context["height_value"] = height_value
+        return render(request, "shop/upload_design.html", context)
+
+    if request.method == "POST":
+        uploaded = request.FILES.get("design_file")
+        if not uploaded:
+            return _render_upload(error="يرجى اختيار ملف للرفع.")
+        suffix = Path(uploaded.name).suffix.lower()
+        if suffix not in _DESIGN_SUFFIXES:
+            return _render_upload(
+                error="نوع ملف غير مدعوم. يرجى رفع ملف PDF أو PNG أو JPG.",
+            )
+        try:
+            file_path = composition.save_uploaded_design(uploaded)
+        except Exception:
+            return _render_upload(error="لا يمكن حفظ الملف المرفوع.")
+
+        width_mm: int | None = None
+        height_mm: int | None = None
+        try:
+            if suffix == ".pdf":
+                width_mm, height_mm = composition.read_pdf_size_mm(file_path)
+            else:
+                width_raw = str(request.POST.get("width_mm", "100")).strip()
+                height_raw = str(request.POST.get("height_mm", "70")).strip()
+                width_mm = int(width_raw) if width_raw else 100
+                height_mm = int(height_raw) if height_raw else 70
+                if width_mm <= 0 or height_mm <= 0:
+                    raise ValueError("dimensions must be positive")
+        except (ValueError, OSError):
+            with contextlib.suppress(OSError):
+                Path(file_path).unlink()
+            return _render_upload(
+                error="لا يمكن قراءة الملف المرفوع.",
+                width_value=str(request.POST.get("width_mm", "100")),
+                height_value=str(request.POST.get("height_mm", "70")),
+            )
+        except Exception:
+            with contextlib.suppress(OSError):
+                Path(file_path).unlink()
+            return _render_upload(
+                error="لا يمكن قراءة الملف المرفوع.",
+                width_value=str(request.POST.get("width_mm", "100")),
+                height_value=str(request.POST.get("height_mm", "70")),
+            )
+
+        if width_mm is None or height_mm is None:
+            with contextlib.suppress(OSError):
+                Path(file_path).unlink()
+            return _render_upload(error="لا يمكن قراءة أبعاد التصميم من الملف.")
+
+        fits = composition.design_fits_sheet(width_mm, height_mm)
+        if not fits:
+            with contextlib.suppress(OSError):
+                Path(file_path).unlink()
+            return _render_upload(
+                error="التصميم لا يناسب الورقة الحالية مع الهوامش والفاصل المحددة.",
+                width_value=str(width_mm),
+                height_value=str(height_mm),
+            )
+
+        draft["design_file"] = file_path
+        draft["design_width_mm"] = width_mm
+        draft["design_height_mm"] = height_mm
+        _save_draft(request, draft)
+        return redirect("shop:confirm")
+
+    return _render_upload()
+
+
 @_login_required
 def confirm(request: HttpRequest) -> HttpResponse:
     draft = _session_draft(request)
+    if _draft_customer_id(draft) is None:
+        return redirect("shop:new_order")
+
+    if django_settings.DESIGN_UPLOAD_ENABLED:
+        design_file = _draft_design_file(draft)
+        dimensions = _draft_design_dimensions(draft)
+        if not design_file or dimensions is None:
+            return redirect("shop:design_upload")
+        width_mm, height_mm = dimensions
+
+        if request.method == "POST":
+            fields = _post_fields(request, frozenset())
+            if fields is None:
+                return _invalid_request()
+            draft["confirmed"] = True
+            _save_draft(request, draft)
+            return redirect("shop:quantity_paper")
+
+        context = _screen_context(
+            step=4,
+            customer_name=str(draft.get("customer_name", "")),
+            back_url=reverse("shop:design_upload"),
+        )
+        context["design_upload"] = True
+        context["design_width_mm"] = width_mm
+        context["design_height_mm"] = height_mm
+        context["design_size_text"] = f"مقاس التصميم {width_mm}×{height_mm} مم"  # noqa: RUF001
+        return render(request, "shop/confirm.html", context)
+
     card_data_values = _draft_card_data(draft)
-    if not card_data_values or _draft_customer_id(draft) is None:
+    if not card_data_values:
         return redirect("shop:card_data")
     card_type = str(draft.get("card_type", ""))
     field_names = card_field_names_for_card_type(card_type)
@@ -333,18 +487,32 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         order = composition.get_order(int(order_record.pk))
         if order is None:
             return _invalid_operation()
-        card_data_values = _draft_card_data(draft)
         try:
-            design_file, width_mm, height_mm = composition.generate_design_file(
-                order, card_type, card_data_values
-            )
-            design_record = use_cases.attach_design(
-                order,
-                composition.design_factory,
-                file=design_file,
-                width_mm=width_mm,
-                height_mm=height_mm,
-            )
+            if django_settings.DESIGN_UPLOAD_ENABLED:
+                design_file = _draft_design_file(draft)
+                dimensions = _draft_design_dimensions(draft)
+                if not design_file or dimensions is None:
+                    return _invalid_operation()
+                width_mm, height_mm = dimensions
+                design_record = use_cases.attach_design(
+                    order,
+                    composition.design_factory,
+                    file=design_file,
+                    width_mm=width_mm,
+                    height_mm=height_mm,
+                )
+            else:
+                card_data_values = _draft_card_data(draft)
+                design_file, width_mm, height_mm = composition.generate_design_file(
+                    order, card_type, card_data_values
+                )
+                design_record = use_cases.attach_design(
+                    order,
+                    composition.design_factory,
+                    file=design_file,
+                    width_mm=width_mm,
+                    height_mm=height_mm,
+                )
             design = composition.get_design(int(design_record.pk))
             if design is None:
                 return _invalid_operation()

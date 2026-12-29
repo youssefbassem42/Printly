@@ -2,6 +2,9 @@
 {% block title %}تأكيد ما سيُطبع{% endblock %}
 {% block content %}
 <h1>تأكيد ما سيُطبع</h1>
+{% if design_upload %}
+<p class="done">{{ design_size_text }}</p>
+{% else %}
 <div class="card-preview">
   {% for item in card_items %}
   <div class="field">
@@ -10,6 +13,7 @@
   </div>
   {% endfor %}
 </div>
+{% endif %}
 <form method="post" action="{% url 'shop:confirm' %}">
   {% csrf_token %}
   <button class="primary" type="submit">العميل قرأ ووافق</button>
