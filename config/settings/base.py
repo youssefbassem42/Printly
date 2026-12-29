@@ -15,6 +15,26 @@ from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = BASE_DIR.parent
+
+
+def _load_dotenv(env_file: Path) -> None:
+    if not env_file.is_file():
+        return
+    for raw_line in env_file.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        cleaned_key = key.strip()
+        if not cleaned_key:
+            continue
+        cleaned_value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(cleaned_key, cleaned_value)
+
+
+_load_dotenv(ROOT_DIR / ".env")
+DATA_DIR = Path(os.environ.get("SHOP_DATA_DIR", str(BASE_DIR)))
 
 
 # Quick-start development settings - unsuitable for production
@@ -62,6 +82,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "shop.interface.context_processors.shop_display",
             ],
         },
     },
@@ -76,7 +97,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        "NAME": Path(os.environ.get("SHOP_DB_PATH", str(DATA_DIR / "db.sqlite3"))),
     }
 }
 
@@ -121,7 +142,14 @@ STATIC_URL = "static/"
 LOGIN_URL = "shop:login"
 LOGIN_REDIRECT_URL = "shop:new_order"
 LOGOUT_REDIRECT_URL = "shop:login"
-SHOP_FILES_DIR = Path(os.environ.get("SHOP_FILES_DIR", str(BASE_DIR / "shop_data")))
+SHOP_FILES_DIR = Path(os.environ.get("SHOP_FILES_DIR", str(DATA_DIR / "shop_data")))
+SHOP_DEMO_BANNER = os.environ.get("SHOP_DEMO_BANNER", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+SHOP_DEMO_BANNER_TEXT = "نسخة تجريبية، البيانات للعرض فقط"
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

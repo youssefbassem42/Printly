@@ -4,3 +4,4 @@ mypy==2.5.0
 PyMuPDF==1.28.2
 pytest==9.2.0
 ruff==0.17.8
+waitress==3.0.2

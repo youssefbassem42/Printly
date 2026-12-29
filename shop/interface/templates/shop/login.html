@@ -46,9 +46,19 @@
       cursor: pointer;
     }
     .error { color: #b91c1c; font-weight: 700; }
+    .demo-banner {
+      background: #b91c1c;
+      color: #ffffff;
+      text-align: center;
+      font-weight: 700;
+      padding: 10px 16px;
+    }
   </style>
 </head>
 <body>
+  {% if shop_demo_banner %}
+  <div class="demo-banner" role="status">{{ shop_demo_banner_text }}</div>
+  {% endif %}
   <main>
     <h1>دخول المشغل</h1>
     {% if form.errors %}<p class="error">بيانات الدخول غير صحيحة (AUTH).</p>{% endif %}

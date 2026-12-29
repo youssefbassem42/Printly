@@ -148,9 +148,19 @@
     .download-link { display: inline-block; margin: 10px 0 16px; font-weight: 700; }
     .error { color: #b91c1c; font-weight: 700; }
     .done { color: #047857; font-weight: 700; font-size: 22px; }
+    .demo-banner {
+      background: #b91c1c;
+      color: #ffffff;
+      text-align: center;
+      font-weight: 700;
+      padding: 10px 16px;
+    }
   </style>
 </head>
 <body>
+  {% if shop_demo_banner %}
+  <div class="demo-banner" role="status">{{ shop_demo_banner_text }}</div>
+  {% endif %}
   <header>
     <div class="order-meta">
       <span>رقم الطلب: {{ order_number }}</span>

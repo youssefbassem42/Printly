@@ -31,6 +31,7 @@ from shop.adapters.db.models import (
     PriceRule,
     SheetSize,
     ShopSettings,
+    Template,
 )
 from shop.adapters.db.models import Order as Order
 from shop.adapters.render.design_pdf import render_design_file, render_design_preview
@@ -83,6 +84,7 @@ def order_factory(
     quantity_cards: int,
     paper_type: object,
     status: str,
+    deposit_percent_override: int | None = None,
 ) -> Order:
     return cast(
         Order,
@@ -92,6 +94,7 @@ def order_factory(
             quantity_cards=quantity_cards,
             paper_type=paper_type,
             status=status,
+            deposit_percent_override=deposit_percent_override,
         ),
     )
 
@@ -266,6 +269,15 @@ def active_sheet_size() -> SheetSize | None:
     return sheet_size
 
 
+def active_template_for_card_type(card_type: str) -> Template | None:
+    template: Template | None = (
+        Template.objects.filter(card_type=card_type, is_active=True)
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+    return template
+
+
 def price_rule_for_settings(shop_settings: ShopSettings) -> PriceRule | None:
     rule_id = shop_settings.default_price_rule_id
     if rule_id:
@@ -333,8 +345,10 @@ def generate_design_file(
     width_mm = int(card_size.width_mm)
     height_mm = int(card_size.height_mm)
     out_path = shop_files_dir() / "orders" / str(order.pk) / "design.pdf"
+    template_row = active_template_for_card_type(card_type)
+    template_file = str(template_row.design_file) if template_row is not None else ""
     rendered = render_design_file(
-        template_file="",
+        template_file=template_file,
         card_data=dict(card_data),
         width_mm=width_mm,
         height_mm=height_mm,

@@ -113,6 +113,7 @@ class OrderRecord(Protocol):
     reprint_count: int
     total_piasters: int | None
     deposit_required_piasters: int | None
+    deposit_percent_override: int | None
     sheet_count: int | None
     paper_price_snapshot: int | None
     margin_snapshot: int | None
@@ -334,6 +335,19 @@ def record_payment(
     )
 
 
+def _validated_deposit_override(deposit_percent_override: int | None) -> int | None:
+    if deposit_percent_override is None:
+        return None
+    if (
+        not isinstance(deposit_percent_override, int)
+        or isinstance(deposit_percent_override, bool)
+        or deposit_percent_override < 0
+        or deposit_percent_override > 100
+    ):
+        raise ValueError("deposit percent override must be between 0 and 100")
+    return deposit_percent_override
+
+
 def create_order(
     order_factory: object,
     *,
@@ -341,9 +355,11 @@ def create_order(
     card_type: str,
     quantity_cards: int,
     paper_type: object,
+    deposit_percent_override: int | None = None,
 ) -> OrderRecord:
     if quantity_cards <= 0:
         raise ValueError("quantity_cards must be positive")
+    override = _validated_deposit_override(deposit_percent_override)
     factory = cast("OrderFactory", order_factory)
     return factory(
         customer=customer,
@@ -351,6 +367,7 @@ def create_order(
         quantity_cards=quantity_cards,
         paper_type=paper_type,
         status=OrderStatus.DRAFT.value,
+        deposit_percent_override=override,
     )
 
 
@@ -363,6 +380,7 @@ class OrderFactory(Protocol):
         quantity_cards: int,
         paper_type: object,
         status: str,
+        deposit_percent_override: int | None = None,
     ) -> OrderRecord: ...
 
 
@@ -509,6 +527,30 @@ class CurrentRunLookup(Protocol):
     def __call__(self, order: OrderRecord) -> ImpositionRunRecord | None: ...
 
 
+@dataclass(frozen=True)
+class _EffectivePriceRule:
+    pk: int
+    margin_percent: int
+    rounding_step_piasters: int
+    minimum_price_piasters: int
+    deposit_percent: int
+
+
+def _effective_price_rule(
+    rule: PriceRuleRecord,
+    deposit_percent_override: int | None,
+) -> PriceRuleRecord:
+    override = _validated_deposit_override(deposit_percent_override)
+    deposit_percent = rule.deposit_percent if override is None else override
+    return _EffectivePriceRule(
+        pk=rule.pk,
+        margin_percent=rule.margin_percent,
+        rounding_step_piasters=rule.rounding_step_piasters,
+        minimum_price_piasters=rule.minimum_price_piasters,
+        deposit_percent=deposit_percent,
+    )
+
+
 def price_order_now(
     order: OrderRecord,
     *,
@@ -523,9 +565,10 @@ def price_order_now(
         raise NoCurrentImposition("P-10: there is no current imposition run")
     if order.priced_at is not None:
         raise OrderAlreadyPriced("P-7: order snapshot fields are already written")
+    effective_rule = _effective_price_rule(rule, order.deposit_percent_override)
     quote = price_order(
         _OrderFacts(design_fee_piasters=order.design_fee_piasters),
-        rule,
+        effective_rule,
         paper_price_piasters,
         current_run.sheet_count,
     )

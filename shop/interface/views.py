@@ -36,7 +36,10 @@ from shop.application.use_cases import (
     ProductionBlocked,
 )
 from shop.composition import Order
-from shop.interface.card_fields import CARD_DATA_FIELD_NAMES, CARD_DATA_FIELDS
+from shop.interface.card_fields import (
+    card_field_names_for_card_type,
+    card_fields_for_card_type,
+)
 
 _View = Callable[..., HttpResponse]
 _DRAFT_KEY = "shop_order_draft"
@@ -211,12 +214,14 @@ def card_data(request: HttpRequest) -> HttpResponse:
     if not draft.get("card_type") or _draft_customer_id(draft) is None:
         return redirect("shop:new_order")
 
+    card_type = str(draft.get("card_type", ""))
+    field_names = card_field_names_for_card_type(card_type)
     if request.method == "POST":
-        fields = _post_fields(request, frozenset(CARD_DATA_FIELD_NAMES))
+        fields = _post_fields(request, frozenset(field_names))
         if fields is None:
             return _invalid_request()
         try:
-            cleaned = use_cases.validate_card_data(fields, CARD_DATA_FIELD_NAMES)
+            cleaned = use_cases.validate_card_data(fields, field_names)
         except _DOMAIN_ERRORS:
             return _invalid_operation()
         draft["card_data"] = cleaned
@@ -230,8 +235,12 @@ def card_data(request: HttpRequest) -> HttpResponse:
         back_url=reverse("shop:customer"),
     )
     context["fields"] = [
-        {"name": field.name, "label": field.label, "value": saved.get(field.name, "")}
-        for field in CARD_DATA_FIELDS
+        {
+            "name": field.name,
+            "label": field.label,
+            "value": saved.get(field.name, ""),
+        }
+        for field in card_fields_for_card_type(card_type)
     ]
     return render(request, "shop/card_data.html", context)
 
@@ -242,13 +251,16 @@ def confirm(request: HttpRequest) -> HttpResponse:
     card_data_values = _draft_card_data(draft)
     if not card_data_values or _draft_customer_id(draft) is None:
         return redirect("shop:card_data")
+    card_type = str(draft.get("card_type", ""))
+    field_names = card_field_names_for_card_type(card_type)
+    fields_for_display = card_fields_for_card_type(card_type)
 
     if request.method == "POST":
         fields = _post_fields(request, frozenset())
         if fields is None:
             return _invalid_request()
         try:
-            cleaned = use_cases.validate_card_data(card_data_values, CARD_DATA_FIELD_NAMES)
+            cleaned = use_cases.validate_card_data(card_data_values, field_names)
         except _DOMAIN_ERRORS:
             return _invalid_operation()
         draft["card_data"] = cleaned
@@ -263,7 +275,7 @@ def confirm(request: HttpRequest) -> HttpResponse:
     )
     context["card_items"] = [
         {"label": field.label, "value": card_data_values.get(field.name, "")}
-        for field in CARD_DATA_FIELDS
+        for field in fields_for_display
     ]
     return render(request, "shop/confirm.html", context)
 
@@ -277,7 +289,10 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         return redirect("shop:confirm")
 
     if request.method == "POST":
-        fields = _post_fields(request, frozenset({"quantity_cards", "paper_type_id"}))
+        fields = _post_fields(
+            request,
+            frozenset({"quantity_cards", "paper_type_id", "no_deposit"}),
+        )
         if fields is None:
             return _invalid_request()
         existing_order_id = _draft_order_id(draft)
@@ -288,6 +303,8 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
             paper_type_id = int(fields.get("paper_type_id", ""))
         except ValueError:
             return _invalid_operation()
+        no_deposit = fields.get("no_deposit", "").strip().lower() in {"1", "true", "on", "yes"}
+        deposit_percent_override = 0 if no_deposit else None
         customer_record = composition.get_customer(_draft_customer_id(draft) or 0)
         paper_record = composition.get_active_paper_type(paper_type_id)
         settings_row = composition.get_shop_settings()
@@ -308,6 +325,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
                 card_type=card_type,
                 quantity_cards=quantity_cards,
                 paper_type=paper_record,
+                deposit_percent_override=deposit_percent_override,
             )
         except _DOMAIN_ERRORS:
             return _invalid_operation()

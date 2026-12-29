@@ -1,13 +1,13 @@
 """Display-edge formatting and input parsing for integer piaster amounts (P-9, D-4)."""
 
 _CARD_TYPE_LABELS: dict[str, str] = {
-    "wedding": "دعوة زفاف",
-    "funeral": "دعوة عزاء",
-    "personal_card": "كارت شخصي",
-    "doctor_prescription": "روشتة طبيب",
+    "wedding": "أفراح",
+    "funeral": "جنائز",
+    "personal_card": "كروت شخصية",
+    "doctor_prescription": "روشتات دكاترة",
     "visiting_card": "كارت زيارة",
-    "sebua": "سبوع",
-    "teacher_notes": "ملاحظات معلم",
+    "sebua": "كارت سبوع",
+    "teacher_notes": "مذكرات مدرسين",
 }
 
 

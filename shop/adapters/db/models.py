@@ -126,6 +126,7 @@ class Order(BaseModel):
     status = models.CharField(max_length=32, choices=Status.choices, default=Status.DRAFT)
     total_piasters = models.PositiveIntegerField(null=True, blank=True)
     deposit_required_piasters = models.PositiveIntegerField(null=True, blank=True)
+    deposit_percent_override = models.PositiveSmallIntegerField(null=True, blank=True)
     sheet_count = models.PositiveIntegerField(null=True, blank=True)
     paper_price_snapshot = models.PositiveIntegerField(null=True, blank=True)
     margin_snapshot = models.PositiveIntegerField(null=True, blank=True)
