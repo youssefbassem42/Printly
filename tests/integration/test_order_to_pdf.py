@@ -199,7 +199,7 @@ def test_order_from_draft_to_print_ready_pdf(tmp_path: Path) -> None:
 
     # 7. Render the print file: 3 pages, page size exactly 480 x 330 mm.
     print_path = tmp_path / "print.pdf"
-    rendered = render_print_file(result, print_path)
+    rendered = render_print_file(result, print_path, 480, 330)
     assert rendered == print_path
     pdf = fitz.open(str(rendered))
     try:
@@ -207,6 +207,18 @@ def test_order_from_draft_to_print_ready_pdf(tmp_path: Path) -> None:
         for page in pdf:
             assert abs(page.rect.width * 25.4 / 72 - 480) < 0.1
             assert abs(page.rect.height * 25.4 / 72 - 330) < 0.1
+        first_page_text = pdf[0].get_text()
+        assert "100" in first_page_text
+        calibration_lines = []
+        for drawing in pdf[0].get_drawings():
+            for item in drawing["items"]:
+                if item[0] == "l":
+                    start, end = item[1], item[2]
+                    calibration_lines.append(
+                        ((end.x - start.x) ** 2 + (end.y - start.y) ** 2) ** 0.5
+                    )
+        assert any(abs(length * 25.4 / 72 - 100) < 0.1 for length in calibration_lines)
+        assert "100" not in pdf[1].get_text()
     finally:
         pdf.close()
     current_run = ImpositionRun.objects.get(pk=run.pk)
@@ -230,7 +242,7 @@ def test_order_from_draft_to_print_ready_pdf(tmp_path: Path) -> None:
 
     # 9. Re-render from the same run: byte-identical files.
     second_print_path = tmp_path / "print-again.pdf"
-    render_print_file(result, second_print_path)
+    render_print_file(result, second_print_path, 480, 330)
     assert print_path.read_bytes() == second_print_path.read_bytes()
 
     # 10. An illegal transition (ready to draft) is refused.
@@ -243,3 +255,68 @@ def test_order_from_draft_to_print_ready_pdf(tmp_path: Path) -> None:
     order.refresh_from_db()
     assert order.status == "ready"
     assert StatusEvent.objects.filter(order=order).count() == events_before_illegal
+
+
+def test_render_print_file_uses_run_sheet_size_after_active_sheet_changes(tmp_path: Path) -> None:
+    customer = Customer.objects.create(name="Test Customer", phone="01000000000")
+    paper_type = PaperType.objects.create(name="Glossy", price_per_sheet_piasters=1500)
+    price_rule = PriceRule.objects.create(
+        margin_percent=40,
+        rounding_step_piasters=500,
+        minimum_price_piasters=0,
+        deposit_percent=50,
+    )
+    CardSize.objects.create(card_type=CardType.WEDDING, width_mm=90, height_mm=200, is_active=True)
+    sheet_size = SheetSize.objects.create(width_mm=480, height_mm=330, is_active=True)
+    settings, _ = ShopSettings.objects.update_or_create(
+        pk=1,
+        defaults={
+            "gap_mm": 3,
+            "margins": {"top_mm": 6, "right_mm": 6, "bottom_mm": 6, "left_mm": 6},
+            "default_price_rule": price_rule,
+        },
+    )
+    design_file = tmp_path / "design.pdf"
+    _create_design_pdf(design_file)
+    order_record = create_order(
+        Order.objects.create,
+        customer=customer,
+        card_type=str(CardType.WEDDING),
+        quantity_cards=13,
+        paper_type=paper_type,
+    )
+    order = Order.objects.get(pk=order_record.pk)
+    design_record = attach_design(
+        order,
+        Design.objects.create,
+        file=str(design_file),
+        width_mm=90,
+        height_mm=200,
+    )
+    design = Design.objects.get(pk=design_record.pk)
+    _, run_record = run_imposition(
+        order,
+        design=design,
+        sheet_size=sheet_size,
+        settings=settings,
+        deactivate_current_runs=lambda o: ImpositionRun.objects.filter(
+            order=o, is_current=True
+        ).update(is_current=False),
+        create_run=ImpositionRun.objects.create,
+    )
+    run = ImpositionRun.objects.get(pk=run_record.pk)
+    sheet_size.is_active = False
+    sheet_size.save(update_fields=["is_active", "updated_at"])
+    SheetSize.objects.create(width_mm=600, height_mm=400, is_active=True)
+
+    from shop.composition import render_print_file_for_run
+
+    rendered = Path(render_print_file_for_run(order, run))
+    pdf = fitz.open(str(rendered))
+    try:
+        assert pdf.page_count == 3
+        for page in pdf:
+            assert abs(page.rect.width * 25.4 / 72 - 480) < 0.1
+            assert abs(page.rect.height * 25.4 / 72 - 330) < 0.1
+    finally:
+        pdf.close()

@@ -46,6 +46,11 @@ urlpatterns: list[URLPattern] = [
         views.download_print_file,
         name="print_file",
     ),
+    path(
+        "orders/<int:order_id>/print/default/",
+        views.send_to_printer,
+        name="print_to_printer",
+    ),
     path("orders/<int:order_id>/print/ready/", views.mark_ready, name="mark_ready"),
     path("orders/<int:order_id>/ready/", views.ready, name="ready"),
     path(

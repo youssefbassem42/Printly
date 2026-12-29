@@ -32,8 +32,8 @@ def test_p2_worked_example_equation() -> None:
     )
     assert quote == PriceQuote(
         total_piasters=6500,
-        deposit_piasters=3500,
-        balance_piasters=3000,
+        deposit_piasters=3300,
+        balance_piasters=3200,
         paper_cost_piasters=4500,
     )
 
@@ -86,7 +86,7 @@ def test_p4_zero_deposit_is_allowed() -> None:
     assert quote.balance_piasters == 2100
 
 
-def test_deposit_rounds_up_to_500_piasters() -> None:
+def test_deposit_rounds_up_to_rule_step() -> None:
     quote = price_order(
         order_facts=Facts(),
         rule=Rule(margin_percent=40, rounding_step_piasters=100, deposit_percent=50),
@@ -94,7 +94,19 @@ def test_deposit_rounds_up_to_500_piasters() -> None:
         sheet_count=1,
     )
     assert quote.total_piasters == 2100
-    assert quote.deposit_piasters == 1500
+    assert quote.deposit_piasters == 1100
+    assert quote.balance_piasters == 1000
+
+
+def test_deposit_rounding_uses_non_500_step() -> None:
+    quote = price_order(
+        order_facts=Facts(),
+        rule=Rule(margin_percent=0, rounding_step_piasters=300, deposit_percent=50),
+        paper_price_piasters=1500,
+        sheet_count=1,
+    )
+    assert quote.total_piasters == 1500
+    assert quote.deposit_piasters == 900
     assert quote.balance_piasters == 600
 
 

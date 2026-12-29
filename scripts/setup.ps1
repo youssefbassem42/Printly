@@ -1,10 +1,12 @@
 param(
-    [string]$AppDir = (Split-Path -Parent $PSScriptRoot),
+    [string]$AppDir = "",
     [string]$DataDir = "C:\printshop\data",
     [string]$LogDir = "C:\printshop\logs"
 )
 
 $ErrorActionPreference = "Stop"
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $AppDir) { $AppDir = Split-Path -Parent $scriptDir }
 Set-Location $AppDir
 New-Item -ItemType Directory -Force -Path $DataDir, $LogDir | Out-Null
 
@@ -50,7 +52,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    & (Join-Path $PSScriptRoot "install_tasks.ps1") -AppDir $AppDir
+    & (Join-Path $scriptDir "install_tasks.ps1") -AppDir $AppDir
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } else {
     Write-Warning "Run scripts\install_tasks.ps1 from an elevated PowerShell to register PrintShop-App and PrintShop-Backup."

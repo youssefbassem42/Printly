@@ -10,6 +10,7 @@ from django.utils import timezone
 from shop import composition
 from shop.adapters.db.models import (
     Approval,
+    Design,
     ImpositionRun,
     Order,
     PaperType,
@@ -181,6 +182,8 @@ def test_print_screen_shows_sheet_count_3_and_capacity_6(
     assert 'data-capacity="6"' in html
     assert "عدد الأوراق: 3" in html
     assert "السعة لكل ورقة: 6" in html
+    assert "اطبع بالحجم الفعلي 100%" in html
+    assert "لا تستخدم خيار الملاءمة للصفحة" in html
 
 
 def test_order_with_no_payment_still_reaches_in_production(
@@ -300,3 +303,51 @@ def test_invoice_pdf_is_produced_with_order_number_and_total(
         pdf.close()
     assert str(order.pk) in text
     assert format_piasters(order.total_piasters) in text
+
+
+def test_low_resolution_design_requires_explicit_confirmation(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    order = _walk_to_priced_order(operator_client, shop_data)
+    design = Design.objects.filter(order=order).order_by("-pk").first()
+    assert design is not None
+    low_res_file = tmp_path / "low-res.png"
+    pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 10, 10), False)
+    pixmap.save(str(low_res_file))
+    design.file = str(low_res_file)
+    design.save(update_fields=["file", "updated_at"])
+    _start_preview(operator_client, order)
+    preview_response = operator_client.get(reverse("shop:preview", args=[order.pk]))
+    assert preview_response.status_code == 200
+    preview_html = preview_response.content.decode("utf-8")
+    assert "أقل من 300" in preview_html
+    assert "غير واضحة" in preview_html
+    assert 'name="confirm_low_resolution"' in preview_html
+
+    response = operator_client.post(reverse("shop:approve_preview", args=[order.pk]), {})
+    assert response.status_code == 200
+    html = response.content.decode("utf-8")
+    assert "أقل من 300" in html
+    assert "غير واضحة" in html
+    assert 'name="confirm_low_resolution"' in html
+    order.refresh_from_db()
+    assert order.status == "preview"
+    assert Approval.objects.filter(order=order).count() == 0
+    assert ImpositionRun.objects.get(order=order, is_current=True).print_file_path == ""
+
+    confirmed = operator_client.post(
+        reverse("shop:approve_preview", args=[order.pk]),
+        {"confirm_low_resolution": "yes"},
+    )
+    assert confirmed.status_code == 302
+    assert confirmed.url == reverse("shop:print_screen", args=[order.pk])
+    order.refresh_from_db()
+    assert order.status == "in_production"
+    assert ImpositionRun.objects.get(order=order, is_current=True).print_file_path
+    print_response = operator_client.get(reverse("shop:print_screen", args=[order.pk]))
+    assert print_response.status_code == 200
+    print_html = print_response.content.decode("utf-8")
+    assert "أقل من 300" in print_html
+    assert "غير واضحة" in print_html

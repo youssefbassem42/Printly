@@ -4,6 +4,17 @@
 <h1>معاينة التصميم</h1>
 <p>نسخة المعاينة: {{ preview_version_no }}</p>
 <img class="design-preview" src="{{ design_preview_uri }}" alt="معاينة التصميم">
+{% if print_warning %}
+<div class="summary-box error" role="alert">{{ print_warning }}</div>
+<form method="post" action="{% url 'shop:approve_preview' order_id %}">
+  {% csrf_token %}
+  <label class="paper-choice" for="id_confirm_low_resolution">
+    <input id="id_confirm_low_resolution" type="checkbox" name="confirm_low_resolution" value="yes" required>
+    <span>أؤكد الطباعة رغم أن دقة التصميم أقل من 300</span>
+  </label>
+  <button class="primary" type="submit">تأكيد الطباعة</button>
+</form>
+{% else %}
 <form method="post" action="{% url 'shop:approve_preview' order_id %}">
   {% csrf_token %}
   <button class="primary" type="submit">العميل وافق</button>
@@ -14,4 +25,5 @@
   <textarea id="id_note" name="note" required></textarea>
   <button class="secondary" type="submit">تعديل</button>
 </form>
+{% endif %}
 {% endblock %}

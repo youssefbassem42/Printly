@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.db.backends.signals import connection_created
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
@@ -94,12 +96,35 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+SQLITE_TIMEOUT_SECONDS = 20
+SQLITE_BUSY_TIMEOUT_MS = SQLITE_TIMEOUT_SECONDS * 1000
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": Path(os.environ.get("SHOP_DB_PATH", str(DATA_DIR / "db.sqlite3"))),
+        "OPTIONS": {"timeout": SQLITE_TIMEOUT_SECONDS},
     }
 }
+
+
+def _configure_sqlite_connection(sender: object, connection: object, **kwargs: object) -> None:
+    del sender, kwargs
+    if getattr(connection, "vendor", None) != "sqlite":
+        return
+    cursor = connection.cursor()  # type: ignore[attr-defined]
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
+    finally:
+        cursor.close()
+
+
+connection_created.connect(
+    _configure_sqlite_connection,
+    dispatch_uid="config.settings.configure_sqlite_connection",
+)
 
 
 # Password validation

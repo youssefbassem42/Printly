@@ -27,8 +27,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run.ps1
   `scripts\install_tasks.ps1` separately from an elevated PowerShell).
 
 `scripts\run.ps1` starts waitress hidden, waits for the login screen, opens the
-default browser at `http://127.0.0.1:8000/`, and stays attached so the scheduled
-task restarts it on failure. No console window is left open.
+default browser at `http://127.0.0.1:8000/`, and stays attached while waitress
+runs. No console window is left open.
 
 If the shop needs LAN access, change the run listener to `0.0.0.0:8000` (for
 example `scripts\run.ps1 -Listen 0.0.0.0:8000`), add the PC's LAN address to
@@ -55,7 +55,7 @@ git-ignored. The important variables:
 
 `scripts\install_tasks.ps1` registers:
 
-- `PrintShop-App`: at logon, hidden, restarts on failure; runs `scripts\run.ps1`.
+- `PrintShop-App`: at logon, hidden; runs `scripts\run.ps1`.
 - `PrintShop-Backup`: daily at `23:30`, hidden; runs `scripts\backup.ps1`.
 
 `scripts\backup.ps1` calls `scripts\backup.py`, which uses SQLite `VACUUM INTO`

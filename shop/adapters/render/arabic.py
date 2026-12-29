@@ -8,8 +8,10 @@ from typing import Any
 import fitz
 
 # PyMuPDF page objects are untyped at this adapter boundary; Any is confined here.
+SHOP_DIR = Path(__file__).resolve().parents[2]
+_BUNDLED_ARABIC_FONT = SHOP_DIR / "assets" / "fonts" / "NotoSansArabic-Regular.ttf"
 _FONT_CANDIDATES = (
-    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    _BUNDLED_ARABIC_FONT,
     Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
     Path("/usr/share/fonts/truetype/freefont/FreeSans.ttf"),
     Path("C:/Windows/Fonts/arial.ttf"),

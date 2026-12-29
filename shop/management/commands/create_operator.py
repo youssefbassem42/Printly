@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from getpass import getpass
 
 from django.contrib.auth import get_user_model
@@ -15,14 +14,10 @@ class Command(BaseCommand):  # type: ignore[misc]
 
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--username", default="operator")
-        parser.add_argument("--password", default="")
 
     def handle(self, *args: object, **options: object) -> None:
         username = str(options.get("username") or "operator").strip()
-        raw_password = options.get("password") or os.environ.get("SHOP_OPERATOR_PASSWORD", "")
-        password = str(raw_password).strip()
-        if not password:
-            password = getpass("Operator password: ")
+        password = getpass("Operator password: ")
         if not username or not password:
             raise CommandError("username and password are required")
         user_model = get_user_model()

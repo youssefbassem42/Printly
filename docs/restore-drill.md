@@ -7,7 +7,7 @@ actual paths.
 ## Procedure
 
 1. Stop the app before copying: in an elevated PowerShell run
-   `Stop-ScheduledTask -TaskName "PrintShop-App"`, or stop the waitress process.
+   `schtasks.exe /End /TN "PrintShop-App"`, or stop the waitress process.
 2. Pick the newest snapshot in `D:\printshop-backups` if that disk exists;
    otherwise use the newest file in `C:\printshop\backups`. Record its name.
 3. Create a temporary restore folder, for example `C:\printshop\restore-drill`,
@@ -30,7 +30,7 @@ actual paths.
    sign in, and open an existing order and its invoice.
 7. Record start time, end time, elapsed time, and any failure below. Stop the
    temporary instance and delete `C:\printshop\restore-drill` when finished.
-8. Start the normal app again with `Start-ScheduledTask -TaskName "PrintShop-App"`.
+8. Start the normal app again with `schtasks.exe /Run /TN "PrintShop-App"`.
 
 ## Local drill record (not the shop PC)
 

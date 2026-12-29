@@ -7,6 +7,7 @@ Application code: imports shop.domain and the standard library only. Dependencie
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Protocol, cast
@@ -481,6 +482,7 @@ def run_imposition(
     settings: SettingsRecord,
     deactivate_current_runs: object,
     create_run: object,
+    atomic: object | None = None,
 ) -> tuple[ImpositionResult, ImpositionRunRecord]:
     if design.order_id != order.pk:
         raise ValueError("design does not belong to the order")
@@ -504,23 +506,35 @@ def run_imposition(
     )
     result = impose(request)
     deactivate = cast("DeactivateRuns", deactivate_current_runs)
-    deactivate(order)
     run_factory = cast("RunFactory", create_run)
     request_payload = cast(dict[str, object], asdict(request))
     result_payload = cast(dict[str, object], asdict(result))
-    run = run_factory(
-        order=order,
-        request_json=request_payload,
-        result_json=result_payload,
-        sheet_count=result.sheet_count,
-        is_current=True,
-        algorithm_version=result.algorithm_version,
-    )
+    with _atomic_block(atomic):
+        deactivate(order)
+        run = run_factory(
+            order=order,
+            request_json=request_payload,
+            result_json=result_payload,
+            sheet_count=result.sheet_count,
+            is_current=True,
+            algorithm_version=result.algorithm_version,
+        )
     return result, run
 
 
 class DeactivateRuns(Protocol):
     def __call__(self, order: OrderRecord) -> None: ...
+
+
+class AtomicBlockFactory(Protocol):
+    def __call__(self) -> AbstractContextManager[object]: ...
+
+
+def _atomic_block(atomic: object | None) -> AbstractContextManager[object]:
+    if atomic is None:
+        return nullcontext()
+    factory = cast("AtomicBlockFactory", atomic)
+    return factory()
 
 
 class CurrentRunLookup(Protocol):

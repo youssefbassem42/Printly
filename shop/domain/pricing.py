@@ -74,7 +74,7 @@ def price_order(
         max(rounded_piasters, rule.minimum_price_piasters) + order_facts.design_fee_piasters
     )
     deposit_base_piasters = _ceil_divide(total_piasters * rule.deposit_percent, 100)
-    deposit_piasters = ceil_to(deposit_base_piasters, 500)
+    deposit_piasters = ceil_to(deposit_base_piasters, rule.rounding_step_piasters)
     balance_piasters = total_piasters - deposit_piasters
     return PriceQuote(
         total_piasters=total_piasters,

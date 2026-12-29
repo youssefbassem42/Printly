@@ -2,13 +2,25 @@
 {% block title %}الطباعة{% endblock %}
 {% block content %}
 <h1>الطباعة</h1>
+<p>اطبع بالحجم الفعلي 100% ولا تستخدم خيار الملاءمة للصفحة.</p>
+{% if print_warning %}<p class="error" role="alert">{{ print_warning }}</p>{% endif %}
 <div class="summary-box">
   <p>نوع الورق: {{ paper_name }}</p>
   <p data-sheet-count="{{ sheet_count }}">عدد الأوراق: {{ sheet_count }}</p>
   <p data-capacity="{{ per_sheet_capacity }}">السعة لكل ورقة: {{ per_sheet_capacity }}</p>
 </div>
+{% if print_error %}<p class="error" role="alert">{{ print_error }}</p>{% endif %}
+{% if print_success %}<p class="done" role="status">{{ print_sent_message }}</p>{% endif %}
 {% if print_file_available %}
 <a class="download-link" href="{% url 'shop:print_file' order_id %}">تنزيل ملف الطباعة</a>
+{% if printing_available %}
+<form method="post" action="{% url 'shop:print_to_printer' order_id %}">
+  {% csrf_token %}
+  <button class="secondary" type="submit">طباعة على الطابعة الافتراضية</button>
+</form>
+{% else %}
+<p>{{ print_unavailable_message }}</p>
+{% endif %}
 {% endif %}
 <form method="post" action="{% url 'shop:mark_ready' order_id %}">
   {% csrf_token %}

@@ -10,11 +10,13 @@ from __future__ import annotations
 import base64
 import mimetypes
 from collections.abc import Iterable, Mapping
+from contextlib import AbstractContextManager
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
 from django.conf import settings as django_settings
+from django.db import transaction
 from django.utils import timezone
 
 from shop.adapters.db.models import (
@@ -27,23 +29,36 @@ from shop.adapters.db.models import (
     ImpositionRun,
     PaperType,
     Payment,
-    PreviewVersion,
     PriceRule,
     SheetSize,
     ShopSettings,
     Template,
 )
 from shop.adapters.db.models import Order as Order
+from shop.adapters.db.models import PreviewVersion as PreviewVersion
+from shop.adapters.printing import (
+    PrinterUnavailable,
+)
+from shop.adapters.printing import printing_available as system_printing_available
+from shop.adapters.printing import send_to_default_printer as system_send_to_default_printer
+from shop.adapters.render.design_pdf import (
+    design_effective_dpi as design_effective_dpi_file,
+)
 from shop.adapters.render.design_pdf import render_design_file, render_design_preview
 from shop.adapters.render.invoice_pdf import render_invoice
 from shop.adapters.render.print_pdf import (
     imposition_result_from_payload,
     render_print_file,
+    sheet_size_from_request_payload,
 )
 
 
 def now() -> datetime:
     return cast(datetime, timezone.now())
+
+
+def atomic_block() -> AbstractContextManager[object]:
+    return cast(AbstractContextManager[object], transaction.atomic())
 
 
 def today() -> date:
@@ -357,6 +372,14 @@ def generate_design_file(
     return str(rendered), width_mm, height_mm
 
 
+def design_effective_dpi(design: Design) -> int | None:
+    return design_effective_dpi_file(
+        str(design.file),
+        int(design.width_mm),
+        int(design.height_mm),
+    )
+
+
 def design_preview_data_uri(design_file: str) -> str:
     path = Path(design_file)
     payload = render_design_preview(design_file)
@@ -370,10 +393,12 @@ def design_preview_data_uri(design_file: str) -> str:
 
 def render_print_file_for_run(order: Order, run: object) -> str:
     run_model = cast(ImpositionRun, run)
+    request_payload = cast(dict[str, object], run_model.request_json)
     result_payload = cast(dict[str, object], run_model.result_json)
+    sheet_width_mm, sheet_height_mm = sheet_size_from_request_payload(request_payload)
     result = imposition_result_from_payload(result_payload)
     out_path = shop_files_dir() / "orders" / str(order.pk) / f"print-{run_model.pk}.pdf"
-    rendered = render_print_file(result, out_path)
+    rendered = render_print_file(result, out_path, sheet_width_mm, sheet_height_mm)
     return str(rendered)
 
 
@@ -389,3 +414,15 @@ def build_invoice(
 
 def read_file_bytes(path: Path) -> bytes:
     return path.read_bytes()
+
+
+def printing_available() -> bool:
+    return system_printing_available()
+
+
+def send_file_to_default_printer(file_path: str) -> bool:
+    try:
+        system_send_to_default_printer(file_path)
+    except (FileNotFoundError, PrinterUnavailable):
+        return False
+    return True

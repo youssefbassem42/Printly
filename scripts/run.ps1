@@ -1,5 +1,5 @@
 param(
-    [string]$AppDir = (Split-Path -Parent $PSScriptRoot),
+    [string]$AppDir = "",
     [string]$DataDir = "C:\printshop\data",
     [string]$LogDir = "C:\printshop\logs",
     [string]$Listen = "127.0.0.1:8000",
@@ -7,6 +7,13 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$utf8 = New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
+chcp.com 65001 | Out-Null
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $AppDir) { $AppDir = Split-Path -Parent $scriptDir }
 Set-Location $AppDir
 New-Item -ItemType Directory -Force -Path $DataDir, $LogDir | Out-Null
 
@@ -38,14 +45,17 @@ $loginUrl = "${url}login/"
 $ready = $false
 for ($attempt = 0; $attempt -lt 60; $attempt++) {
     if ($process.HasExited) { break }
+    $client = New-Object System.Net.WebClient
     try {
-        $response = Invoke-WebRequest -Uri $loginUrl -UseBasicParsing -TimeoutSec 2
-        if ($response.StatusCode -eq 200) {
+        $responseBytes = $client.DownloadData($loginUrl)
+        if ($responseBytes.Length -gt 0) {
             $ready = $true
             break
         }
     } catch {
         Start-Sleep -Milliseconds 500
+    } finally {
+        $client.Dispose()
     }
 }
 

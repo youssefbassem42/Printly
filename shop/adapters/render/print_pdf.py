@@ -7,24 +7,55 @@ from typing import Any, cast
 
 import fitz
 
-from shop.adapters.db.models import Design, SheetSize
+from shop.adapters.db.models import Design
+from shop.adapters.render.arabic import insert_rtl_html
 from shop.domain.imposition import CutLine, ImpositionResult, Placement, Sheet
 
 # PyMuPDF objects are untyped at this adapter boundary; Any is confined to this module.
 _MM_PER_INCH = 25.4
 _POINTS_PER_INCH = 72
 _FIXED_PDF_DATE = "D:20000101000000Z"
+_CALIBRATION_LENGTH_MM = 100
+_CALIBRATION_LABEL = "معيار 100 مم"
 
 
-def _mm_to_pt(length_mm: int) -> float:
+def _mm_to_pt(length_mm: float) -> float:
     return length_mm * _POINTS_PER_INCH / _MM_PER_INCH
 
 
-def _active_sheet_size_mm() -> tuple[int, int]:
-    sheet_size = SheetSize.objects.filter(is_active=True).order_by("-created_at").first()
-    if sheet_size is None:
-        raise ValueError("no active SheetSize row")
-    return int(sheet_size.width_mm), int(sheet_size.height_mm)
+def _draw_calibration_bar(page: Any) -> None:
+    y_mm = 3
+    start_x_mm = 12
+    end_x_mm = start_x_mm + _CALIBRATION_LENGTH_MM
+    y_pt = _mm_to_pt(y_mm)
+    start_x_pt = _mm_to_pt(start_x_mm)
+    end_x_pt = _mm_to_pt(end_x_mm)
+    page.draw_line(
+        fitz.Point(start_x_pt, y_pt),
+        fitz.Point(end_x_pt, y_pt),
+        color=(0, 0, 0),
+        width=0.7,
+    )
+    for tick_x_pt in (start_x_pt, end_x_pt):
+        page.draw_line(
+            fitz.Point(tick_x_pt, _mm_to_pt(1.5)),
+            fitz.Point(tick_x_pt, _mm_to_pt(4.5)),
+            color=(0, 0, 0),
+            width=0.7,
+        )
+    label_rect = fitz.Rect(
+        _mm_to_pt(end_x_mm + 4),
+        _mm_to_pt(0.2),
+        _mm_to_pt(end_x_mm + 88),
+        _mm_to_pt(5.8),
+    )
+    insert_rtl_html(
+        page,
+        label_rect,
+        f"<html dir='rtl' lang='ar'><body><p>{_CALIBRATION_LABEL}</p></body></html>",
+        font_size_pt=5,
+        extra_css="p { margin: 0; }",
+    )
 
 
 def _design_file_for(design_id: int) -> str:
@@ -57,16 +88,25 @@ def _draw_placement(
         page.insert_image(rect, filename=design_path, rotate=90 if placement.rotated else 0)
 
 
-def render_print_file(result: ImpositionResult, out_path: str | Path) -> Path:
-    """Render one page per sheet at the active SheetSize, byte-identically for the same run."""
+def render_print_file(
+    result: ImpositionResult,
+    out_path: str | Path,
+    sheet_width_mm: int,
+    sheet_height_mm: int,
+) -> Path:
+    """Render one page per sheet at the explicit sheet size, byte-identically for the same run."""
+    if sheet_width_mm <= 0 or sheet_height_mm <= 0:
+        raise ValueError("sheet dimensions must be positive")
     output = Path(out_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    width_mm, height_mm = _active_sheet_size_mm()
+    width_mm, height_mm = sheet_width_mm, sheet_height_mm
     source_docs: dict[int, Any] = {}
     doc = fitz.open()
     try:
-        for sheet in result.sheets:
+        for page_index, sheet in enumerate(result.sheets):
             page = doc.new_page(width=_mm_to_pt(width_mm), height=_mm_to_pt(height_mm))
+            if page_index == 0:
+                _draw_calibration_bar(page)
             for placement in sheet.placements:
                 design_path = _design_file_for(placement.design_id)
                 _draw_placement(page, placement, design_path, source_docs, placement.design_id)
@@ -190,5 +230,16 @@ def imposition_result_from_payload(payload: dict[str, object]) -> ImpositionResu
     )
 
 
-def render_print_file_from_payload(payload: dict[str, object], out_path: str | Path) -> Path:
-    return render_print_file(imposition_result_from_payload(payload), out_path)
+def sheet_size_from_request_payload(payload: dict[str, object]) -> tuple[int, int]:
+    return _as_int(payload, "sheet_width_mm"), _as_int(payload, "sheet_height_mm")
+
+
+def render_print_file_from_payload(
+    payload: dict[str, object],
+    out_path: str | Path,
+    sheet_width_mm: int,
+    sheet_height_mm: int,
+) -> Path:
+    return render_print_file(
+        imposition_result_from_payload(payload), out_path, sheet_width_mm, sheet_height_mm
+    )

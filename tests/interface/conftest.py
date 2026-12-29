@@ -90,8 +90,12 @@ def shop_data() -> dict[str, object]:
 
 
 @pytest.fixture
-def operator_client(client: Client) -> Client:
-    call_command("create_operator", username="operator", password="shop-pass-123")
+def operator_client(client: Client, monkeypatch: pytest.MonkeyPatch) -> Client:
+    monkeypatch.setattr(
+        "shop.management.commands.create_operator.getpass",
+        lambda prompt="": "shop-pass-123",
+    )
+    call_command("create_operator", username="operator")
     response = client.post(
         reverse("shop:login"),
         {"username": "operator", "password": "shop-pass-123"},

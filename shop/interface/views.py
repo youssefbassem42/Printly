@@ -28,6 +28,7 @@ from shop.application.formatting import (
     format_piasters,
     parse_pounds_to_piasters,
 )
+from shop.application.print_quality import print_resolution_warning
 from shop.application.use_cases import (
     DeliveryBalanceDue,
     IllegalTransition,
@@ -35,7 +36,7 @@ from shop.application.use_cases import (
     OrderNotPriced,
     ProductionBlocked,
 )
-from shop.composition import Order
+from shop.composition import Order, PreviewVersion
 from shop.interface.card_fields import (
     card_field_names_for_card_type,
     card_fields_for_card_type,
@@ -354,6 +355,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
                 settings=settings_row,
                 deactivate_current_runs=composition.deactivate_current_runs,
                 create_run=composition.run_factory,
+                atomic=composition.atomic_block,
             )
             use_cases.price_order_now(
                 order,
@@ -444,14 +446,15 @@ def record_payment(request: HttpRequest, order_id: int) -> HttpResponse:
         return _invalid_request()
     try:
         amount_piasters = parse_pounds_to_piasters(fields.get("amount_pounds", ""))
-        use_cases.record_payment(
-            composition.payment_factory,
-            order=order,
-            kind="payment",
-            amount_piasters=amount_piasters,
-            paid_at=composition.now(),
-            recorded_by=str(request.user.get_username()),
-        )
+        with composition.atomic_block():
+            use_cases.record_payment(
+                composition.payment_factory,
+                order=order,
+                kind="payment",
+                amount_piasters=amount_piasters,
+                paid_at=composition.now(),
+                recorded_by=str(request.user.get_username()),
+            )
     except _DOMAIN_ERRORS:
         return _invalid_operation()
     return redirect("shop:price", order_id=order.pk)
@@ -481,19 +484,21 @@ def start_preview(request: HttpRequest, order_id: int) -> HttpResponse:
     return redirect("shop:preview", order_id=order.pk)
 
 
-@_login_required
-def preview(request: HttpRequest, order_id: int) -> HttpResponse:
-    order = _order_or_404(order_id)
-    preview_version = composition.get_latest_preview(order)
-    if preview_version is None:
-        return redirect("shop:price", order_id=order.pk)
+def _preview_screen_context(
+    request: HttpRequest,
+    order: Order,
+    preview_version: PreviewVersion,
+    *,
+    print_warning: str = "",
+) -> dict[str, object] | None:
+    del request
     design = composition.get_design(preview_version.design_id)
     if design is None:
-        return _invalid_operation()
+        return None
     try:
         preview_uri = composition.design_preview_data_uri(str(design.file))
     except _DOMAIN_ERRORS:
-        return _invalid_operation()
+        return None
     context = _screen_context(
         step=7,
         order_id=int(order.pk),
@@ -504,9 +509,33 @@ def preview(request: HttpRequest, order_id: int) -> HttpResponse:
         {
             "preview_version_no": int(preview_version.version_no),
             "design_preview_uri": preview_uri,
+            "print_warning": print_warning,
         }
     )
+    return context
+
+
+@_login_required
+def preview(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    preview_version = composition.get_latest_preview(order)
+    if preview_version is None:
+        return redirect("shop:price", order_id=order.pk)
+    design = composition.get_design(preview_version.design_id)
+    if design is None:
+        return _invalid_operation()
+    try:
+        warning = print_resolution_warning(composition.design_effective_dpi(design))
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    context = _preview_screen_context(request, order, preview_version, print_warning=warning)
+    if context is None:
+        return _invalid_operation()
     return render(request, "shop/preview.html", context)
+
+
+_APPROVAL_FIELDS = frozenset({"confirm_low_resolution", "confirm_print", "confirm"})
+_CONFIRM_VALUES = {"1", "true", "on", "yes"}
 
 
 @_login_required
@@ -514,39 +543,57 @@ def approve_preview(request: HttpRequest, order_id: int) -> HttpResponse:
     if request.method != "POST":
         return _method_not_allowed("POST")
     order = _order_or_404(order_id)
-    fields = _post_fields(request, frozenset())
+    fields = _post_fields(request, _APPROVAL_FIELDS)
     if fields is None:
         return _invalid_request()
     preview_version = composition.get_latest_preview(order)
     if preview_version is None:
         return _invalid_operation()
+    design = composition.get_design(preview_version.design_id)
+    if design is None:
+        return _invalid_operation()
+    try:
+        dpi = composition.design_effective_dpi(design)
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    warning = print_resolution_warning(dpi)
+    confirmed = any(
+        fields.get(field_name, "").strip().lower() in _CONFIRM_VALUES
+        for field_name in _APPROVAL_FIELDS
+    )
+    if warning and not confirmed:
+        context = _preview_screen_context(request, order, preview_version, print_warning=warning)
+        if context is None:
+            return _invalid_operation()
+        return render(request, "shop/preview.html", context)
     customer_record = composition.get_customer(order.customer_id)
     approved_by = str(customer_record.name) if customer_record is not None else ""
     try:
-        use_cases.record_approval(
-            order,
-            composition.approval_factory,
-            preview_version=preview_version,
-            approved_by=approved_by,
-            approved_at=composition.now(),
-            channel="in_person",
-            latest_preview=composition.get_latest_preview,
-        )
-        use_cases.generate_print_file(
-            order,
-            get_current_run=composition.get_current_run,
-            get_latest_approval=composition.get_latest_approval,
-            get_latest_preview=composition.get_latest_preview,
-            render_print_file=composition.render_print_file_for_run,
-            save_print_file_path=composition.save_run_print_file_path,
-        )
-        use_cases.start_production(
-            order,
-            get_current_run=composition.get_current_run,
-            get_latest_approval=composition.get_latest_approval,
-            print_file_exists=composition.print_file_exists,
-            get_latest_preview=composition.get_latest_preview,
-        )
+        with composition.atomic_block():
+            use_cases.record_approval(
+                order,
+                composition.approval_factory,
+                preview_version=preview_version,
+                approved_by=approved_by,
+                approved_at=composition.now(),
+                channel="in_person",
+                latest_preview=composition.get_latest_preview,
+            )
+            use_cases.generate_print_file(
+                order,
+                get_current_run=composition.get_current_run,
+                get_latest_approval=composition.get_latest_approval,
+                get_latest_preview=composition.get_latest_preview,
+                render_print_file=composition.render_print_file_for_run,
+                save_print_file_path=composition.save_run_print_file_path,
+            )
+            use_cases.start_production(
+                order,
+                get_current_run=composition.get_current_run,
+                get_latest_approval=composition.get_latest_approval,
+                print_file_exists=composition.print_file_exists,
+                get_latest_preview=composition.get_latest_preview,
+            )
     except _DOMAIN_ERRORS:
         return _invalid_operation()
     return redirect("shop:print_screen", order_id=order.pk)
@@ -579,9 +626,17 @@ def revise_preview(request: HttpRequest, order_id: int) -> HttpResponse:
     return redirect("shop:preview", order_id=order.pk)
 
 
-@_login_required
-def print_screen(request: HttpRequest, order_id: int) -> HttpResponse:
-    order = _order_or_404(order_id)
+_PRINT_UNAVAILABLE_MESSAGE = "الطباعة المباشرة غير متاحة على هذا الجهاز. استخدم تنزيل ملف الطباعة."
+_PRINT_FAILED_MESSAGE = "تعذر إرسال الملف إلى الطابعة الافتراضية. استخدم تنزيل ملف الطباعة."
+_PRINT_SENT_MESSAGE = "تم إرسال الملف إلى الطابعة الافتراضية."
+
+
+def _render_print_screen(
+    request: HttpRequest,
+    order: Order,
+    *,
+    print_error: str = "",
+) -> HttpResponse:
     current_run = composition.get_current_run(order)
     if current_run is None:
         return _invalid_operation()
@@ -593,6 +648,13 @@ def print_screen(request: HttpRequest, order_id: int) -> HttpResponse:
     except _DOMAIN_ERRORS:
         return _invalid_operation()
     paper_record = composition.get_paper_type(order.paper_type_id)
+    design = composition.get_design(preview_version.design_id)
+    print_warning = ""
+    if design is not None:
+        try:
+            print_warning = print_resolution_warning(composition.design_effective_dpi(design))
+        except _DOMAIN_ERRORS:
+            print_warning = ""
     context = _screen_context(
         step=8,
         order_id=int(order.pk),
@@ -605,9 +667,45 @@ def print_screen(request: HttpRequest, order_id: int) -> HttpResponse:
             "sheet_count": int(current_run.sheet_count),
             "per_sheet_capacity": capacity,
             "print_file_available": composition.print_file_exists(current_run.print_file_path),
+            "print_warning": print_warning,
+            "printing_available": composition.printing_available(),
+            "print_unavailable_message": _PRINT_UNAVAILABLE_MESSAGE,
+            "print_error": print_error,
+            "print_success": request.GET.get("sent") == "1",
+            "print_sent_message": _PRINT_SENT_MESSAGE,
         }
     )
     return render(request, "shop/print.html", context)
+
+
+@_login_required
+def print_screen(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    return _render_print_screen(request, order)
+
+
+@_login_required
+def send_to_printer(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset())
+    if fields is None:
+        return _invalid_request()
+    try:
+        file_path = use_cases.current_print_file_path(
+            order,
+            get_current_run=composition.get_current_run,
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    if not composition.print_file_exists(file_path):
+        return _invalid_operation()
+    if not composition.printing_available():
+        return _render_print_screen(request, order, print_error=_PRINT_UNAVAILABLE_MESSAGE)
+    if not composition.send_file_to_default_printer(file_path):
+        return _render_print_screen(request, order, print_error=_PRINT_FAILED_MESSAGE)
+    return redirect(f"{reverse('shop:print_screen', args=[order.pk])}?sent=1")
 
 
 @_login_required

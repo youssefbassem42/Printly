@@ -8,6 +8,7 @@ from pathlib import Path
 import fitz
 
 from shop.adapters.render.arabic import insert_rtl_html
+from shop.application.print_quality import effective_dpi
 
 _MM_PER_INCH = 25.4
 _POINTS_PER_INCH = 72
@@ -82,3 +83,51 @@ def render_design_preview(design_file: str | Path) -> bytes:
         return bytes(pixmap.tobytes("png"))
     finally:
         doc.close()
+
+
+def design_effective_dpi(
+    design_file: str | Path,
+    width_mm: int,
+    height_mm: int,
+) -> int | None:
+    """Return effective DPI for raster designs, or None for vector-only PDFs."""
+    path = Path(design_file)
+    if not path.is_file():
+        raise FileNotFoundError(f"design file not found: {path}")
+    suffix = path.suffix.lower()
+    if suffix in _IMAGE_SUFFIXES:
+        pixmap = fitz.Pixmap(str(path))
+        return effective_dpi(int(pixmap.width), int(pixmap.height), width_mm, height_mm)
+    if suffix != ".pdf":
+        return None
+    document = fitz.open(str(path))
+    try:
+        page = document[0]
+        images = page.get_images(full=True)
+        if not images:
+            return None
+        page_width_pt: float = page.rect.width
+        page_height_pt: float = page.rect.height
+        if page_width_pt <= 0 or page_height_pt <= 0:
+            return None
+        dpis: list[int] = []
+        for image in images:
+            xref = int(image[0])
+            pixel_width = int(image[2])
+            pixel_height = int(image[3])
+            if pixel_width <= 0 or pixel_height <= 0:
+                continue
+            rects = page.get_image_rects(xref)
+            if not rects:
+                continue
+            for rect in rects:
+                if rect.width <= 0 or rect.height <= 0:
+                    continue
+                placed_width_mm = rect.width * width_mm / page_width_pt
+                placed_height_mm = rect.height * height_mm / page_height_pt
+                horizontal = int(pixel_width * _MM_PER_INCH / placed_width_mm)
+                vertical = int(pixel_height * _MM_PER_INCH / placed_height_mm)
+                dpis.append(min(horizontal, vertical))
+        return min(dpis) if dpis else None
+    finally:
+        document.close()
