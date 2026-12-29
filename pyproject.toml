@@ -1,0 +1,19 @@
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["shop/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+# Django ships no type stubs, and a stubs package is not on the approved list.
+ignore_missing_imports = true
+files = ["config", "shop", "tests"]
+exclude = ["^shop/migrations/"]

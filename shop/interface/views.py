@@ -1,0 +1,693 @@
+"""Arabic RTL operator screens for stage 5.
+
+Views only parse HTTP input, call application use cases through composition,
+and render templates. No business rule and no ORM query lives here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypedDict, cast
+
+from django.contrib.auth.decorators import login_required
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseNotAllowed,
+)
+from django.shortcuts import redirect, render
+from django.urls import reverse
+
+from shop import composition
+from shop.application import use_cases
+from shop.application.formatting import (
+    card_type_label,
+    format_piasters,
+    parse_pounds_to_piasters,
+)
+from shop.application.use_cases import (
+    DeliveryBalanceDue,
+    IllegalTransition,
+    ImpossibleLayout,
+    OrderNotPriced,
+    ProductionBlocked,
+)
+from shop.composition import Order
+from shop.interface.card_fields import CARD_DATA_FIELD_NAMES, CARD_DATA_FIELDS
+
+_View = Callable[..., HttpResponse]
+_DRAFT_KEY = "shop_order_draft"
+_DOMAIN_ERRORS = (
+    ValueError,
+    FileNotFoundError,
+    IllegalTransition,
+    OrderNotPriced,
+    ProductionBlocked,
+    DeliveryBalanceDue,
+)
+
+
+class _Draft(TypedDict, total=False):
+    card_type: str
+    customer_id: int
+    customer_name: str
+    customer_phone: str
+    card_data: dict[str, str]
+    confirmed: bool
+    order_id: int
+
+
+def _login_required(view: _View) -> _View:
+    return cast(_View, login_required(view))
+
+
+def _session_draft(request: HttpRequest) -> _Draft:
+    raw: object = request.session.get(_DRAFT_KEY)
+    if isinstance(raw, dict):
+        return cast(_Draft, raw)
+    return {}
+
+
+def _save_draft(request: HttpRequest, draft: _Draft) -> None:
+    request.session[_DRAFT_KEY] = draft
+
+
+def _draft_card_data(draft: _Draft) -> dict[str, str]:
+    raw: object = draft.get("card_data")
+    if not isinstance(raw, dict):
+        return {}
+    raw_dict = cast(dict[object, object], raw)
+    return {str(key): str(value) for key, value in raw_dict.items()}
+
+
+def _draft_order_id(draft: _Draft) -> int | None:
+    value: object = draft.get("order_id")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _draft_customer_id(draft: _Draft) -> int | None:
+    value: object = draft.get("customer_id")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _invalid_request() -> HttpResponse:
+    return HttpResponseBadRequest("طلب غير صالح (FORM).")
+
+
+def _invalid_operation() -> HttpResponse:
+    return HttpResponseBadRequest("تعذر تنفيذ العملية (ORDR).")
+
+
+def _layout_impossible() -> HttpResponse:
+    return HttpResponseBadRequest("تعذر ترتيب الكروت على الورقة (LAYT).")
+
+
+def _method_not_allowed(allowed: str) -> HttpResponse:
+    return HttpResponseNotAllowed([allowed])
+
+
+def _post_fields(request: HttpRequest, allowed: frozenset[str]) -> dict[str, str] | None:
+    submitted: dict[str, str] = {str(key): str(request.POST.get(key, "")) for key in request.POST}
+    submitted.pop("csrfmiddlewaretoken", None)
+    if not set(submitted).issubset(allowed):
+        return None
+    return submitted
+
+
+def _order_or_404(order_id: int) -> Order:
+    order = composition.get_order(order_id)
+    if order is None:
+        raise Http404("order not found")
+    return order
+
+
+def _order_customer_name(order: Order) -> str:
+    customer = composition.get_customer(order.customer_id)
+    return str(customer.name) if customer is not None else ""
+
+
+def _screen_context(
+    *,
+    step: int,
+    order_id: int | None = None,
+    customer_name: str = "",
+    back_url: str | None = None,
+) -> dict[str, object]:
+    return {
+        "step": step,
+        "order_id": order_id,
+        "order_number": str(order_id) if order_id is not None else "—",
+        "customer_name": customer_name or "—",
+        "back_url": back_url,
+    }
+
+
+@_login_required
+def new_order(request: HttpRequest) -> HttpResponse:
+    if request.method == "POST":
+        fields = _post_fields(request, frozenset({"card_type"}))
+        if fields is None:
+            return _invalid_request()
+        card_type = fields.get("card_type", "").strip()
+        try:
+            use_cases.validate_card_type(card_type, composition.card_type_values())
+        except ValueError:
+            return _invalid_operation()
+        _save_draft(request, {"card_type": card_type})
+        return redirect("shop:customer")
+
+    context = _screen_context(step=1)
+    context["card_types"] = [
+        {"value": value, "label": card_type_label(value)}
+        for value in composition.card_type_values()
+    ]
+    return render(request, "shop/new_order.html", context)
+
+
+@_login_required
+def customer(request: HttpRequest) -> HttpResponse:
+    draft = _session_draft(request)
+    if not draft.get("card_type"):
+        return redirect("shop:new_order")
+
+    if request.method == "POST":
+        fields = _post_fields(request, frozenset({"name", "phone"}))
+        if fields is None:
+            return _invalid_request()
+        try:
+            customer_record = use_cases.create_customer(
+                composition.customer_factory,
+                name=fields.get("name", ""),
+                phone=fields.get("phone", ""),
+            )
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        draft["customer_id"] = int(customer_record.pk)
+        draft["customer_name"] = str(customer_record.name)
+        draft["customer_phone"] = str(customer_record.phone)
+        _save_draft(request, draft)
+        return redirect("shop:card_data")
+
+    context = _screen_context(
+        step=2,
+        customer_name=str(draft.get("customer_name", "")),
+        back_url=reverse("shop:new_order"),
+    )
+    context["name_value"] = str(draft.get("customer_name", ""))
+    context["phone_value"] = str(draft.get("customer_phone", ""))
+    return render(request, "shop/customer.html", context)
+
+
+@_login_required
+def card_data(request: HttpRequest) -> HttpResponse:
+    draft = _session_draft(request)
+    if not draft.get("card_type") or _draft_customer_id(draft) is None:
+        return redirect("shop:new_order")
+
+    if request.method == "POST":
+        fields = _post_fields(request, frozenset(CARD_DATA_FIELD_NAMES))
+        if fields is None:
+            return _invalid_request()
+        try:
+            cleaned = use_cases.validate_card_data(fields, CARD_DATA_FIELD_NAMES)
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        draft["card_data"] = cleaned
+        _save_draft(request, draft)
+        return redirect("shop:confirm")
+
+    saved = _draft_card_data(draft)
+    context = _screen_context(
+        step=3,
+        customer_name=str(draft.get("customer_name", "")),
+        back_url=reverse("shop:customer"),
+    )
+    context["fields"] = [
+        {"name": field.name, "label": field.label, "value": saved.get(field.name, "")}
+        for field in CARD_DATA_FIELDS
+    ]
+    return render(request, "shop/card_data.html", context)
+
+
+@_login_required
+def confirm(request: HttpRequest) -> HttpResponse:
+    draft = _session_draft(request)
+    card_data_values = _draft_card_data(draft)
+    if not card_data_values or _draft_customer_id(draft) is None:
+        return redirect("shop:card_data")
+
+    if request.method == "POST":
+        fields = _post_fields(request, frozenset())
+        if fields is None:
+            return _invalid_request()
+        try:
+            cleaned = use_cases.validate_card_data(card_data_values, CARD_DATA_FIELD_NAMES)
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        draft["card_data"] = cleaned
+        draft["confirmed"] = True
+        _save_draft(request, draft)
+        return redirect("shop:quantity_paper")
+
+    context = _screen_context(
+        step=4,
+        customer_name=str(draft.get("customer_name", "")),
+        back_url=reverse("shop:card_data"),
+    )
+    context["card_items"] = [
+        {"label": field.label, "value": card_data_values.get(field.name, "")}
+        for field in CARD_DATA_FIELDS
+    ]
+    return render(request, "shop/confirm.html", context)
+
+
+@_login_required
+def quantity_paper(request: HttpRequest) -> HttpResponse:
+    draft = _session_draft(request)
+    if not draft.get("card_type") or _draft_customer_id(draft) is None:
+        return redirect("shop:new_order")
+    if not draft.get("confirmed"):
+        return redirect("shop:confirm")
+
+    if request.method == "POST":
+        fields = _post_fields(request, frozenset({"quantity_cards", "paper_type_id"}))
+        if fields is None:
+            return _invalid_request()
+        existing_order_id = _draft_order_id(draft)
+        if existing_order_id is not None:
+            return redirect("shop:price", order_id=existing_order_id)
+        try:
+            quantity_cards = int(fields.get("quantity_cards", ""))
+            paper_type_id = int(fields.get("paper_type_id", ""))
+        except ValueError:
+            return _invalid_operation()
+        customer_record = composition.get_customer(_draft_customer_id(draft) or 0)
+        paper_record = composition.get_active_paper_type(paper_type_id)
+        settings_row = composition.get_shop_settings()
+        sheet_size = composition.active_sheet_size()
+        if customer_record is None or paper_record is None or settings_row is None:
+            return _invalid_operation()
+        if sheet_size is None:
+            return _invalid_operation()
+        price_rule = composition.price_rule_for_settings(settings_row)
+        if price_rule is None:
+            return _invalid_operation()
+        card_type = str(draft.get("card_type", ""))
+        try:
+            use_cases.validate_card_type(card_type, composition.card_type_values())
+            order_record = use_cases.create_order(
+                composition.order_factory,
+                customer=customer_record,
+                card_type=card_type,
+                quantity_cards=quantity_cards,
+                paper_type=paper_record,
+            )
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        order = composition.get_order(int(order_record.pk))
+        if order is None:
+            return _invalid_operation()
+        card_data_values = _draft_card_data(draft)
+        try:
+            design_file, width_mm, height_mm = composition.generate_design_file(
+                order, card_type, card_data_values
+            )
+            design_record = use_cases.attach_design(
+                order,
+                composition.design_factory,
+                file=design_file,
+                width_mm=width_mm,
+                height_mm=height_mm,
+            )
+            design = composition.get_design(int(design_record.pk))
+            if design is None:
+                return _invalid_operation()
+            use_cases.run_imposition(
+                order,
+                design=design,
+                sheet_size=sheet_size,
+                settings=settings_row,
+                deactivate_current_runs=composition.deactivate_current_runs,
+                create_run=composition.run_factory,
+            )
+            use_cases.price_order_now(
+                order,
+                rule=price_rule,
+                paper_price_piasters=int(paper_record.price_per_sheet_piasters),
+                get_current_run=composition.get_current_run,
+                priced_at=composition.now(),
+            )
+        except ImpossibleLayout as exc:
+            use_cases.record_layout_exception(
+                order,
+                composition.exception_factory,
+                exception=exc,
+            )
+            return _layout_impossible()
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        draft["order_id"] = int(order.pk)
+        _save_draft(request, draft)
+        return redirect("shop:price", order_id=order.pk)
+
+    context = _screen_context(
+        step=5,
+        order_id=_draft_order_id(draft),
+        customer_name=str(draft.get("customer_name", "")),
+        back_url=reverse("shop:confirm"),
+    )
+    existing_order_id = _draft_order_id(draft)
+    if existing_order_id is not None:
+        existing_order = composition.get_order(existing_order_id)
+        if existing_order is not None:
+            paper_record = composition.get_paper_type(existing_order.paper_type_id)
+            context["locked_order"] = True
+            context["quantity_cards"] = int(existing_order.quantity_cards)
+            context["paper_name"] = str(paper_record.name) if paper_record is not None else ""
+            context["price_url"] = reverse("shop:price", args=[existing_order.pk])
+            return render(request, "shop/quantity_paper.html", context)
+    context["locked_order"] = False
+    context["quantity_value"] = 1
+    context["papers"] = [
+        {
+            "id": int(paper.pk),
+            "name": str(paper.name),
+            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
+        }
+        for paper in composition.active_paper_types()
+    ]
+    return render(request, "shop/quantity_paper.html", context)
+
+
+@_login_required
+def price(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    payments = composition.payments_for_order(order)
+    try:
+        summary = use_cases.payment_summary(order, payments)
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    total_piasters = order.total_piasters
+    if total_piasters is None:
+        return _invalid_operation()
+    deposit_piasters = int(order.deposit_required_piasters or 0)
+    context = _screen_context(
+        step=6,
+        order_id=int(order.pk),
+        customer_name=_order_customer_name(order),
+        back_url=reverse("shop:quantity_paper"),
+    )
+    context.update(
+        {
+            "total_display": format_piasters(int(total_piasters)),
+            "show_deposit": deposit_piasters > 0,
+            "deposit_display": format_piasters(deposit_piasters),
+            "paid_display": format_piasters(summary.payments_total_piasters),
+            "balance_display": format_piasters(summary.balance_piasters),
+        }
+    )
+    return render(request, "shop/price.html", context)
+
+
+@_login_required
+def record_payment(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset({"amount_pounds"}))
+    if fields is None:
+        return _invalid_request()
+    try:
+        amount_piasters = parse_pounds_to_piasters(fields.get("amount_pounds", ""))
+        use_cases.record_payment(
+            composition.payment_factory,
+            order=order,
+            kind="payment",
+            amount_piasters=amount_piasters,
+            paid_at=composition.now(),
+            recorded_by=str(request.user.get_username()),
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:price", order_id=order.pk)
+
+
+@_login_required
+def start_preview(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset())
+    if fields is None:
+        return _invalid_request()
+    design = composition.latest_design(order)
+    if design is None:
+        return _invalid_operation()
+    try:
+        use_cases.create_preview(
+            order,
+            composition.preview_factory,
+            design=design,
+            next_version_no=composition.next_version_no,
+            note="",
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:preview", order_id=order.pk)
+
+
+@_login_required
+def preview(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    preview_version = composition.get_latest_preview(order)
+    if preview_version is None:
+        return redirect("shop:price", order_id=order.pk)
+    design = composition.get_design(preview_version.design_id)
+    if design is None:
+        return _invalid_operation()
+    try:
+        preview_uri = composition.design_preview_data_uri(str(design.file))
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    context = _screen_context(
+        step=7,
+        order_id=int(order.pk),
+        customer_name=_order_customer_name(order),
+        back_url=reverse("shop:price", args=[order.pk]),
+    )
+    context.update(
+        {
+            "preview_version_no": int(preview_version.version_no),
+            "design_preview_uri": preview_uri,
+        }
+    )
+    return render(request, "shop/preview.html", context)
+
+
+@_login_required
+def approve_preview(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset())
+    if fields is None:
+        return _invalid_request()
+    preview_version = composition.get_latest_preview(order)
+    if preview_version is None:
+        return _invalid_operation()
+    customer_record = composition.get_customer(order.customer_id)
+    approved_by = str(customer_record.name) if customer_record is not None else ""
+    try:
+        use_cases.record_approval(
+            order,
+            composition.approval_factory,
+            preview_version=preview_version,
+            approved_by=approved_by,
+            approved_at=composition.now(),
+            channel="in_person",
+            latest_preview=composition.get_latest_preview,
+        )
+        use_cases.generate_print_file(
+            order,
+            get_current_run=composition.get_current_run,
+            get_latest_approval=composition.get_latest_approval,
+            get_latest_preview=composition.get_latest_preview,
+            render_print_file=composition.render_print_file_for_run,
+            save_print_file_path=composition.save_run_print_file_path,
+        )
+        use_cases.start_production(
+            order,
+            get_current_run=composition.get_current_run,
+            get_latest_approval=composition.get_latest_approval,
+            print_file_exists=composition.print_file_exists,
+            get_latest_preview=composition.get_latest_preview,
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:print_screen", order_id=order.pk)
+
+
+@_login_required
+def revise_preview(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset({"note"}))
+    if fields is None:
+        return _invalid_request()
+    preview_version = composition.get_latest_preview(order)
+    if preview_version is None:
+        return _invalid_operation()
+    design = composition.get_design(preview_version.design_id)
+    if design is None:
+        return _invalid_operation()
+    try:
+        use_cases.revise_preview(
+            order,
+            composition.preview_factory,
+            design=design,
+            note=fields.get("note", ""),
+            next_version_no=composition.next_version_no,
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:preview", order_id=order.pk)
+
+
+@_login_required
+def print_screen(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    current_run = composition.get_current_run(order)
+    if current_run is None:
+        return _invalid_operation()
+    preview_version = composition.get_latest_preview(order)
+    if preview_version is None:
+        return _invalid_operation()
+    try:
+        capacity = use_cases.per_sheet_capacity_for(current_run, preview_version.design_id)
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    paper_record = composition.get_paper_type(order.paper_type_id)
+    context = _screen_context(
+        step=8,
+        order_id=int(order.pk),
+        customer_name=_order_customer_name(order),
+        back_url=reverse("shop:preview", args=[order.pk]),
+    )
+    context.update(
+        {
+            "paper_name": str(paper_record.name) if paper_record is not None else "",
+            "sheet_count": int(current_run.sheet_count),
+            "per_sheet_capacity": capacity,
+            "print_file_available": composition.print_file_exists(current_run.print_file_path),
+        }
+    )
+    return render(request, "shop/print.html", context)
+
+
+@_login_required
+def download_print_file(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    try:
+        file_path = use_cases.current_print_file_path(
+            order,
+            get_current_run=composition.get_current_run,
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    if not composition.print_file_exists(file_path):
+        raise Http404("print file not found")
+    content = composition.read_file_bytes(Path(file_path))
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="print-order-{order.pk}.pdf"'
+    return response
+
+
+@_login_required
+def mark_ready(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset())
+    if fields is None:
+        return _invalid_request()
+    try:
+        use_cases.mark_ready(order, actor=str(request.user.get_username()))
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:ready", order_id=order.pk)
+
+
+@_login_required
+def ready(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    payments = composition.payments_for_order(order)
+    try:
+        summary = use_cases.payment_summary(order, payments)
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    total_piasters = order.total_piasters
+    if total_piasters is None:
+        return _invalid_operation()
+    context = _screen_context(
+        step=9,
+        order_id=int(order.pk),
+        customer_name=_order_customer_name(order),
+        back_url=reverse("shop:print_screen", args=[order.pk]),
+    )
+    context.update(
+        {
+            "total_display": format_piasters(total_piasters),
+            "paid_display": format_piasters(summary.payments_total_piasters),
+            "balance_display": format_piasters(summary.balance_piasters),
+            "delivered": str(order.status) == "delivered",
+        }
+    )
+    return render(request, "shop/delivered.html", context)
+
+
+@_login_required
+def mark_delivered(request: HttpRequest, order_id: int) -> HttpResponse:
+    if request.method != "POST":
+        return _method_not_allowed("POST")
+    order = _order_or_404(order_id)
+    fields = _post_fields(request, frozenset())
+    if fields is None:
+        return _invalid_request()
+    payments = composition.payments_for_order(order)
+    try:
+        summary = use_cases.payment_summary(order, payments)
+        use_cases.mark_delivered(
+            order,
+            payments_total_piasters=summary.payments_total_piasters,
+            actor=str(request.user.get_username()),
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    return redirect("shop:ready", order_id=order.pk)
+
+
+@_login_required
+def invoice_pdf(request: HttpRequest, order_id: int) -> HttpResponse:
+    order = _order_or_404(order_id)
+    payments = composition.payments_for_order(order)
+    try:
+        use_cases.payment_summary(order, payments)
+        invoice_path = composition.build_invoice(
+            order,
+            payments,
+            invoice_date=composition.today(),
+        )
+    except _DOMAIN_ERRORS:
+        return _invalid_operation()
+    content = composition.read_file_bytes(invoice_path)
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="invoice-order-{order.pk}.pdf"'
+    return response

@@ -1,0 +1,13 @@
+{% extends "shop/base.html" %}
+{% block title %}بيانات العميل{% endblock %}
+{% block content %}
+<h1>بيانات العميل</h1>
+<form method="post" action="{% url 'shop:customer' %}">
+  {% csrf_token %}
+  <label for="id_name">اسم العميل</label>
+  <input id="id_name" type="text" name="name" value="{{ name_value }}" required>
+  <label for="id_phone">رقم الهاتف</label>
+  <input id="id_phone" type="text" name="phone" value="{{ phone_value }}" required>
+  <button class="primary" type="submit">التالي</button>
+</form>
+{% endblock %}

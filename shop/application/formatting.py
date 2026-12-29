@@ -1,0 +1,43 @@
+"""Display-edge formatting and input parsing for integer piaster amounts (P-9, D-4)."""
+
+_CARD_TYPE_LABELS: dict[str, str] = {
+    "wedding": "دعوة زفاف",
+    "funeral": "دعوة عزاء",
+    "personal_card": "كارت شخصي",
+    "doctor_prescription": "روشتة طبيب",
+    "visiting_card": "كارت زيارة",
+    "sebua": "سبوع",
+    "teacher_notes": "ملاحظات معلم",
+}
+
+
+def card_type_label(card_type: str) -> str:
+    return _CARD_TYPE_LABELS.get(card_type, card_type)
+
+
+def format_piasters(amount_piasters: int) -> str:
+    if not isinstance(amount_piasters, int) or isinstance(amount_piasters, bool):
+        raise ValueError("amount must be integer piasters")
+    sign = "-" if amount_piasters < 0 else ""
+    absolute = abs(amount_piasters)
+    return f"{sign}{absolute // 100}.{absolute % 100:02d}"
+
+
+def parse_pounds_to_piasters(raw: str) -> int:
+    """Parse an operator-entered pound amount using integer arithmetic only."""
+    text = raw.strip()
+    if not text or text.startswith(("+", "-")):
+        raise ValueError("amount must be a positive number")
+    whole_part, separator, fraction_part = text.partition(".")
+    if not whole_part.isdecimal():
+        raise ValueError("amount must be a number")
+    if separator:
+        if not fraction_part or not fraction_part.isdecimal() or len(fraction_part) > 2:
+            raise ValueError("amount may have at most two decimal places")
+        fraction = fraction_part.ljust(2, "0")
+    else:
+        fraction = "00"
+    amount_piasters = int(whole_part) * 100 + int(fraction)
+    if amount_piasters <= 0:
+        raise ValueError("amount must be positive")
+    return amount_piasters

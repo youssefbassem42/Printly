@@ -1,0 +1,174 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}المطبعة{% endblock %}</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0;
+      background: #f3f4f6;
+      color: #111827;
+      font-family: Tahoma, "Segoe UI", Arial, sans-serif;
+      font-size: 18px;
+      line-height: 1.6;
+    }
+    header {
+      background: #111827;
+      color: #ffffff;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .order-meta { display: flex; flex-wrap: wrap; gap: 18px; }
+    .step-badge {
+      background: #f59e0b;
+      color: #111827;
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-weight: 700;
+    }
+    .logout-form { margin: 0; }
+    .link-button {
+      background: transparent;
+      border: 1px solid #9ca3af;
+      color: #ffffff;
+      border-radius: 8px;
+      padding: 4px 12px;
+      cursor: pointer;
+      font: inherit;
+    }
+    main { max-width: 900px; margin: 24px auto; padding: 0 16px 40px; }
+    h1 { font-size: 28px; margin: 8px 0 20px; }
+    .back {
+      display: inline-block;
+      margin-bottom: 12px;
+      color: #1f2937;
+      text-decoration: underline;
+    }
+    form { margin: 0 0 18px; }
+    label { display: block; margin: 12px 0 6px; font-weight: 600; }
+    input[type="text"],
+    input[type="number"],
+    input[type="password"],
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      font: inherit;
+      border: 1px solid #9ca3af;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    textarea { min-height: 90px; }
+    button, .primary-link {
+      font: inherit;
+      border: 0;
+      border-radius: 10px;
+      padding: 14px 24px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .primary {
+      background: #047857;
+      color: #ffffff;
+      font-size: 20px;
+      font-weight: 700;
+      min-height: 56px;
+      width: 100%;
+      margin-top: 18px;
+    }
+    .secondary {
+      background: #e5e7eb;
+      color: #111827;
+      border: 1px solid #9ca3af;
+      margin-top: 12px;
+    }
+    .choice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+    }
+    .choice-button {
+      background: #1d4ed8;
+      color: #ffffff;
+      font-size: 22px;
+      font-weight: 700;
+      min-height: 96px;
+      width: 100%;
+      padding: 18px;
+    }
+    .paper-list { margin: 14px 0; }
+    .paper-choice {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #ffffff;
+      border: 1px solid #9ca3af;
+      border-radius: 8px;
+      padding: 12px;
+      margin: 8px 0;
+      font-weight: 500;
+    }
+    .paper-choice input { width: 22px; height: 22px; }
+    .card-preview {
+      background: #ffffff;
+      border: 2px solid #111827;
+      border-radius: 14px;
+      padding: 28px;
+      margin: 18px 0;
+      text-align: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    }
+    .card-preview .field { margin: 16px 0; }
+    .card-preview .label { color: #4b5563; font-size: 16px; }
+    .card-preview .value { font-size: 32px; font-weight: 700; }
+    .design-preview {
+      display: block;
+      max-width: 100%;
+      max-height: 560px;
+      margin: 16px auto 24px;
+      border: 1px solid #9ca3af;
+      background: #ffffff;
+    }
+    .summary-box {
+      background: #ffffff;
+      border: 1px solid #9ca3af;
+      border-radius: 10px;
+      padding: 18px;
+      margin: 16px 0;
+    }
+    .summary-box p { margin: 6px 0; }
+    .amount { font-size: 26px; font-weight: 700; }
+    .download-link { display: inline-block; margin: 10px 0 16px; font-weight: 700; }
+    .error { color: #b91c1c; font-weight: 700; }
+    .done { color: #047857; font-weight: 700; font-size: 22px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="order-meta">
+      <span>رقم الطلب: {{ order_number }}</span>
+      <span>العميل: {{ customer_name }}</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px;">
+      {% if step %}<span class="step-badge">الخطوة {{ step }} من 9</span>{% endif %}
+      {% if request.user.is_authenticated %}
+      <form class="logout-form" method="post" action="{% url 'shop:logout' %}">
+        {% csrf_token %}
+        <button class="link-button" type="submit">خروج</button>
+      </form>
+      {% endif %}
+    </div>
+  </header>
+  <main>
+    {% if back_url %}<a class="back" href="{{ back_url }}">رجوع</a>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

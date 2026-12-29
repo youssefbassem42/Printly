@@ -1,0 +1,27 @@
+{% extends "shop/base.html" %}
+{% block title %}الكمية والورق{% endblock %}
+{% block content %}
+<h1>الكمية والورق</h1>
+{% if locked_order %}
+<div class="summary-box">
+  <p>الكمية: {{ quantity_cards }} كارت</p>
+  <p>الورق: {{ paper_name }}</p>
+</div>
+<a class="primary-link primary" href="{{ price_url }}">متابعة</a>
+{% else %}
+<form method="post" action="{% url 'shop:quantity_paper' %}">
+  {% csrf_token %}
+  <label for="id_quantity_cards">الكمية (كارت)</label>
+  <input id="id_quantity_cards" type="number" name="quantity_cards" min="1" value="{{ quantity_value }}" required>
+  <div class="paper-list">
+    {% for paper in papers %}
+    <label class="paper-choice" for="id_paper_{{ paper.id }}">
+      <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
+      <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
+    </label>
+    {% endfor %}
+  </div>
+  <button class="primary" type="submit">التالي</button>
+</form>
+{% endif %}
+{% endblock %}

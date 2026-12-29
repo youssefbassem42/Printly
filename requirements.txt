@@ -1,0 +1,6 @@
+Django==5.2.20
+hypothesis==6.179.0
+mypy==2.5.0
+PyMuPDF==1.28.2
+pytest==9.2.0
+ruff==0.17.8

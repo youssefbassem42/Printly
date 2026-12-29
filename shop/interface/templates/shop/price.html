@@ -1,0 +1,21 @@
+{% extends "shop/base.html" %}
+{% block title %}السعر{% endblock %}
+{% block content %}
+<h1>السعر</h1>
+<div class="summary-box">
+  <p>الإجمالي: <span class="amount">{{ total_display }} جنيه</span></p>
+  {% if show_deposit %}<p>العربون المقترح: <span class="amount">{{ deposit_display }} جنيه</span></p>{% endif %}
+  <p>المدفوع: {{ paid_display }} جنيه</p>
+  <p>المتبقي: {{ balance_display }} جنيه</p>
+</div>
+<form method="post" action="{% url 'shop:record_payment' order_id %}">
+  {% csrf_token %}
+  <label for="id_amount_pounds">المبلغ (جنيه)</label>
+  <input id="id_amount_pounds" type="text" inputmode="decimal" name="amount_pounds" required>
+  <button class="secondary" type="submit">تسجيل دفعة</button>
+</form>
+<form method="post" action="{% url 'shop:start_preview' order_id %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">التالي</button>
+</form>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "shop/base.html" %}
+{% block title %}تأكيد ما سيُطبع{% endblock %}
+{% block content %}
+<h1>تأكيد ما سيُطبع</h1>
+<div class="card-preview">
+  {% for item in card_items %}
+  <div class="field">
+    <div class="label">{{ item.label }}</div>
+    <div class="value">{{ item.value }}</div>
+  </div>
+  {% endfor %}
+</div>
+<form method="post" action="{% url 'shop:confirm' %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">العميل قرأ ووافق</button>
+</form>
+{% endblock %}

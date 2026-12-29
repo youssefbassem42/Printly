@@ -1,0 +1,17 @@
+{% extends "shop/base.html" %}
+{% block title %}الطباعة{% endblock %}
+{% block content %}
+<h1>الطباعة</h1>
+<div class="summary-box">
+  <p>نوع الورق: {{ paper_name }}</p>
+  <p data-sheet-count="{{ sheet_count }}">عدد الأوراق: {{ sheet_count }}</p>
+  <p data-capacity="{{ per_sheet_capacity }}">السعة لكل ورقة: {{ per_sheet_capacity }}</p>
+</div>
+{% if print_file_available %}
+<a class="download-link" href="{% url 'shop:print_file' order_id %}">تنزيل ملف الطباعة</a>
+{% endif %}
+<form method="post" action="{% url 'shop:mark_ready' order_id %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">تمت الطباعة</button>
+</form>
+{% endblock %}

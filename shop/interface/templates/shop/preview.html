@@ -1,0 +1,17 @@
+{% extends "shop/base.html" %}
+{% block title %}معاينة التصميم{% endblock %}
+{% block content %}
+<h1>معاينة التصميم</h1>
+<p>نسخة المعاينة: {{ preview_version_no }}</p>
+<img class="design-preview" src="{{ design_preview_uri }}" alt="معاينة التصميم">
+<form method="post" action="{% url 'shop:approve_preview' order_id %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">العميل وافق</button>
+</form>
+<form method="post" action="{% url 'shop:revise_preview' order_id %}">
+  {% csrf_token %}
+  <label for="id_note">ملاحظة التعديل</label>
+  <textarea id="id_note" name="note" required></textarea>
+  <button class="secondary" type="submit">تعديل</button>
+</form>
+{% endblock %}

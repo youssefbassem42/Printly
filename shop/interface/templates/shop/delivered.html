@@ -1,0 +1,19 @@
+{% extends "shop/base.html" %}
+{% block title %}الاستلام{% endblock %}
+{% block content %}
+<h1>الاستلام</h1>
+<div class="summary-box">
+  <p>الإجمالي: <span class="amount">{{ total_display }} جنيه</span></p>
+  <p>المدفوع: {{ paid_display }} جنيه</p>
+  <p>المتبقي: {{ balance_display }} جنيه</p>
+</div>
+<a class="download-link" href="{% url 'shop:invoice' order_id %}">تنزيل الفاتورة (PDF)</a>
+{% if delivered %}
+<p class="done">تم تسليم الطلب للعميل.</p>
+{% else %}
+<form method="post" action="{% url 'shop:mark_delivered' order_id %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">العميل استلم</button>
+</form>
+{% endif %}
+{% endblock %}
