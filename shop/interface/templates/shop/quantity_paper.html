@@ -11,13 +11,13 @@
 {% else %}
 <form method="post" action="{% url 'shop:quantity_paper' %}">
   {% csrf_token %}
-  <label for="id_quantity_cards">الكمية (كارت)</label>
-  <input id="id_quantity_cards" type="number" name="quantity_cards" min="1" value="{{ quantity_value }}" required>
+  <label for="id_quantity_cards">الكمية (كارت) — الحد الأقصى 5000</label>
+  <input id="id_quantity_cards" type="number" name="quantity_cards" min="1" max="5000" value="{{ quantity_value }}" required>
   <div class="paper-list">
     {% for paper in papers %}
     <label class="paper-choice" for="id_paper_{{ paper.id }}">
       <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
-      <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
+      <span>{{ paper.name }} — سعر الورقة: {{ paper.price_display }} جنيه</span>
     </label>
     {% endfor %}
   </div>

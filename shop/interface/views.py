@@ -577,6 +577,8 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
             paper_type_id = int(fields.get("paper_type_id", ""))
         except ValueError:
             return _invalid_operation()
+        if quantity_cards <= 0 or quantity_cards > 5000:
+            return _invalid_operation()
         no_deposit = fields.get("no_deposit", "").strip().lower() in {"1", "true", "on", "yes"}
         deposit_percent_override = 0 if no_deposit else None
         customer_record = composition.get_customer(_draft_customer_id(draft) or 0)
