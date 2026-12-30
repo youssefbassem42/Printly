@@ -44,14 +44,14 @@
     <tbody>
       {% for run in service_runs %}
       <tr>
-        <td>{{ run.get_service_type_display }}</td>
-        <td>{{ run.image_count }}</td>
-        <td>{{ run.width_cm }}×{{ run.height_cm }} سم</td>
-        <td>{{ run.get_fit_mode_display }}</td>
-        <td>{{ run.sheet_count }}</td>
-        <td>{{ run.total_piasters }} قرش</td>
-        <td>{{ run.user }}</td>
-        <td>{{ run.created_at }}</td>
+        <td>{{ run.run.get_service_type_display }}</td>
+        <td>{{ run.run.image_count }}</td>
+        <td>{{ run.run.width_cm }}×{{ run.run.height_cm }} سم</td>
+        <td>{{ run.run.get_fit_mode_display }}</td>
+        <td>{{ run.run.sheet_count }}</td>
+        <td>{{ run.total_piasters_display }}</td>
+        <td>{{ run.run.user }}</td>
+        <td>{{ run.run.created_at }}</td>
       </tr>
       {% endfor %}
     </tbody>

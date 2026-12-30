@@ -2,6 +2,9 @@
 {% block title %}طلب جديد{% endblock %}
 {% block content %}
 <h1>طلب جديد</h1>
+<p style="margin-bottom: 18px;">
+  <a class="link-button" href="{% url 'shop:board' %}">اللوحة — خدمات الصور</a>
+</p>
 <form method="post" action="{% url 'shop:new_order' %}">
   {% csrf_token %}
   <div class="choice-grid">

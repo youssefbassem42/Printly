@@ -995,9 +995,18 @@ def board(request: HttpRequest) -> HttpResponse:
     """Dashboard board: orders and service runs side by side, with service links."""
     orders = composition.get_recent_orders()
     runs = composition.service_runs()
+    formatted_runs = []
+    for run in runs:
+        formatted_runs.append(
+            {
+                "run": run,
+                "total_piasters_display": format_piasters(int(run.total_piasters)) + " جنيه",
+                "deposit_piasters_display": format_piasters(int(run.deposit_piasters)) + " جنيه",
+            }
+        )
     context = _screen_context(step=None)
     context["orders"] = orders
-    context["service_runs"] = runs
+    context["service_runs"] = formatted_runs
     return render(request, "shop/board.html", context)
 
 
