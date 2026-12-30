@@ -273,6 +273,8 @@ def _default_margins() -> dict[str, int]:
 
 class ShopSettings(BaseModel):
     shop_name = models.CharField(max_length=200, default="المطبعة")
+    shop_phone = models.CharField(max_length=32, blank=True, default="")
+    shop_address = models.CharField(max_length=255, blank=True, default="")
     gap_mm = models.PositiveIntegerField(default=3)
     margins = models.JSONField(default=_default_margins)
     service_margin_mm = models.PositiveIntegerField(default=4)

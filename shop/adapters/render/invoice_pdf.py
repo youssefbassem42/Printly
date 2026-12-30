@@ -22,22 +22,48 @@ _PAGE_HEIGHT_PT = 842
 _PAYMENT_KIND_ARABIC = {"deposit": "عربون", "payment": "دفعة", "balance": "رصيد"}
 
 
+_ARABIC_MONTHS = (
+    "يناير",
+    "فبراير",
+    "مارس",
+    "أبريل",
+    "مايو",
+    "يونيو",
+    "يوليو",
+    "أغسطس",
+    "سبتمبر",
+    "أكتوبر",
+    "نوفمبر",
+    "ديسمبر",
+)
+
+
 def _invoice_date_text(
     invoice_date: date | datetime | str | None,
     order: Any,
 ) -> str:
+    from django.utils import timezone
+
     if isinstance(invoice_date, datetime):
-        return invoice_date.date().isoformat()
-    if isinstance(invoice_date, date):
-        return invoice_date.isoformat()
-    if isinstance(invoice_date, str):
+        value = timezone.localtime(invoice_date)
+    elif isinstance(invoice_date, date):
+        value = timezone.datetime(
+            invoice_date.year, invoice_date.month, invoice_date.day
+        )
+    elif isinstance(invoice_date, str):
         return invoice_date
-    fallback = getattr(order, "priced_at", None) or getattr(order, "created_at", None)
-    if isinstance(fallback, datetime):
-        return fallback.date().isoformat()
-    if isinstance(fallback, date):
-        return fallback.isoformat()
-    return ""
+    else:
+        fallback = getattr(order, "priced_at", None) or getattr(order, "created_at", None)
+        if isinstance(fallback, datetime):
+            value = timezone.localtime(fallback)
+        elif isinstance(fallback, date):
+            value = timezone.datetime(
+                fallback.year, fallback.month, fallback.day
+            )
+        else:
+            return ""
+    month = _ARABIC_MONTHS[value.month - 1]
+    return f"{value.day} {month} {value.year}"
 
 
 def _payment_rows(payments: list[Any]) -> str:
@@ -76,6 +102,8 @@ def render_invoice(
     balance_piasters = balance_from_payments(total_piasters, payments_total)
     settings_row = ShopSettings.objects.filter(pk=1).first()
     shop_name = str(settings_row.shop_name) if settings_row is not None else "المطبعة"
+    shop_phone = str(settings_row.shop_phone) if settings_row is not None else ""
+    shop_address = str(settings_row.shop_address) if settings_row is not None else ""
     display_date = _invoice_date_text(invoice_date, order)
     customer_name = str(order.customer.name)
     card_type = card_type_label(str(order.card_type))
@@ -91,6 +119,8 @@ def render_invoice(
       <p>الكمية: {int(order.quantity_cards)} كارت</p>
       <p>الورق: {escape(paper_name)}</p>
       <p>عدد الأوراق: {sheet_count}</p>
+      {f"<p>الهاتف: {escape(shop_phone)}</p>" if shop_phone else ""}
+      {f"<p>العنوان: {escape(shop_address)}</p>" if shop_address else ""}
       <h2>المبالغ</h2>
       <p>الإجمالي: {escape(format_piasters(total_piasters))} جنيه</p>
       <p>المدفوع: {escape(format_piasters(payments_total))} جنيه</p>

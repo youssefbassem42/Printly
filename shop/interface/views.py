@@ -7,6 +7,7 @@ and render templates. No business rule and no ORM query lives here.
 from __future__ import annotations
 
 import contextlib
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict, cast
@@ -1475,7 +1476,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     out_path = (
         shop_files_dir()
         / "services"
-        / f"service-{composition.now().strftime('%Y%m%d%H%M%S')}.pdf"
+        / f"service-{uuid.uuid4().hex}.pdf"
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rendered = render_print_file(
@@ -1501,7 +1502,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
         paper_type=paper_record,
         total_piasters=total_piasters,
         deposit_piasters=deposit_piasters,
-        file_path=str(rendered),
+        file_path=str(rendered.relative_to(shop_files_dir())),
     )
 
     # Clean up session draft
@@ -1523,7 +1524,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
 @_login_required
 def service_print_file(request: HttpRequest, path: str) -> HttpResponse:
     """Serve a produced service print file for download."""
-    safe_path = Path(path)
+    safe_path = shop_files_dir() / path
     if not safe_path.is_file() or not str(safe_path).startswith(str(shop_files_dir())):
         raise Http404("print file not found")
     content = composition.read_file_bytes(safe_path)
