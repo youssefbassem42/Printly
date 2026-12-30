@@ -3,12 +3,25 @@
 from pathlib import Path
 
 import fitz
+import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
 from shop import composition
 from shop.adapters.db.models import PaperType, ServiceRun
+from shop.adapters.render.print_pdf import (
+    _MM_PER_INCH,
+    _POINTS_PER_INCH,
+    render_print_file,
+)
+from shop.domain.imposition import (
+    Constraints,
+    ImpositionRequest,
+    Item,
+    Margins,
+    impose,
+)
 
 
 def _make_image(tmp_path: Path, name: str, width_px: int = 200, height_px: int = 200) -> Path:
@@ -455,3 +468,187 @@ def test_service_pdf_fit_mode_renders(
     out_doc = fitz.open(str(rendered))
     assert out_doc.page_count >= 1
     out_doc.close()
+
+
+def _assert_rects_inside_boxes(page, placements_sizes):
+    """Assert every drawn image rect is inside its placement box and aspect matches source.
+
+    placements_sizes: list of (placement, source_width_px, source_height_px).
+    """
+    infos = page.get_image_info()
+    assert len(infos) == len(placements_sizes), (len(infos), len(placements_sizes))
+    used = [False] * len(infos)
+    for placement, sw, sh in placements_sizes:
+        x_mm, y_mm = placement.x_mm, placement.y_mm
+        w_mm, h_mm = placement.width_mm, placement.height_mm
+        source_ar = sh / sw if placement.rotated else sw / sh
+        exp_cx = x_mm + w_mm / 2
+        exp_cy = y_mm + h_mm / 2
+        best_i, best_dist = None, float("inf")
+        for i, info in enumerate(infos):
+            if used[i]:
+                continue
+            b = info["bbox"]
+            cx = (b[0] + b[2]) / 2 * _MM_PER_INCH / _POINTS_PER_INCH
+            cy = (b[1] + b[3]) / 2 * _MM_PER_INCH / _POINTS_PER_INCH
+            dist = abs(cx - exp_cx) + abs(cy - exp_cy)
+            if dist < best_dist:
+                best_dist, best_i = dist, i
+        assert best_i is not None
+        used[best_i] = True
+        b = infos[best_i]["bbox"]
+        x0, y0, x1, y1 = (v * _MM_PER_INCH / _POINTS_PER_INCH for v in b)
+        assert x0 >= x_mm - 0.5, f"x0 {x0:.2f} < {x_mm}"
+        assert y0 >= y_mm - 0.5, f"y0 {y0:.2f} < {y_mm}"
+        assert x1 <= x_mm + w_mm + 0.5, f"x1 {x1:.2f} > {x_mm + w_mm}"
+        assert y1 <= y_mm + h_mm + 0.5, f"y1 {y1:.2f} > {y_mm + h_mm}"
+        drawn_ar = (x1 - x0) / (y1 - y0)
+        assert abs(drawn_ar - source_ar) / source_ar < 0.01, f"ar {drawn_ar:.3f} vs {source_ar:.3f}"
+
+
+def _render_service_fit_sheet(
+    tmp_path, width_mm, height_mm, quantity, margins, gap_mm, img_px=(864, 1152)
+):
+    """Build and render one fit-mode grid-v2 sheet; return (result, pdf_path, img_px)."""
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, img_px[0], img_px[1]), False)
+    img_path = tmp_path / "img.png"
+    pix.save(str(img_path))
+    req = ImpositionRequest(
+        sheet_width_mm=480,
+        sheet_height_mm=330,
+        items=[
+            Item(design_id=1, width_mm=width_mm, height_mm=height_mm, quantity=quantity)
+        ],
+        constraints=Constraints(margins_mm=Margins(*margins), gap_mm=gap_mm),
+        algorithm_version="grid-v2",
+    )
+    result = impose(req)
+    out = tmp_path / "out.pdf"
+    render_print_file(
+        result, str(out), 480, 330, fit_mode="fit", design_paths={1: str(img_path)}
+    )
+    return result, str(out), img_px
+
+
+@pytest.mark.parametrize(
+    ("width_mm", "height_mm", "margins", "gap_mm", "expected_cols", "expected_rows"),
+    [
+        (70, 110, (4, 4, 4, 4), 2, 4, 4),   # service margins, rotates
+        (100, 70, (6, 6, 6, 6), 3, 6, 3),   # shop margins, rotates
+        (148, 210, (6, 6, 6, 6), 3, 2, 2),  # shop margins, rotates
+    ],
+)
+def test_rotated_fit_rects_stay_inside_boxes(
+    operator_client,
+    shop_data,
+    tmp_path,
+    width_mm,
+    height_mm,
+    margins,
+    gap_mm,
+    expected_cols,
+    expected_rows,
+) -> None:
+    del operator_client, shop_data
+    quantity = expected_cols * expected_rows
+    result, pdf_path, img_px = _render_service_fit_sheet(
+        tmp_path, width_mm, height_mm, quantity, margins, gap_mm
+    )
+    assert result.sheet_count == 1
+    assert result.per_sheet_capacity[1] == expected_cols * expected_rows
+    placement = result.sheets[0].placements[0]
+    assert placement.rotated is True
+    doc = fitz.open(pdf_path)
+    page = doc[0]
+    placements_sizes = [(p, img_px[0], img_px[1]) for p in result.sheets[0].placements]
+    _assert_rects_inside_boxes(page, placements_sizes)
+    doc.close()
+
+
+def test_60_images_70x110_service_fit(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    del operator_client, shop_data
+    # Grid info: 60 images at 70x110 with service margins 4/gap 2 -> 4x4=16/sheet
+    grid = composition.service_grid_info(70, 110, 60, 480, 330)
+    assert grid["columns"] == 4
+    assert grid["rows"] == 4
+    assert grid["capacity_per_sheet"] == 16
+    assert grid["sheets_needed"] == 4
+    assert grid["last_sheet_count"] == 12
+
+    result, pdf_path, img_px = _render_service_fit_sheet(
+        tmp_path, 70, 110, 60, (4, 4, 4, 4), 2
+    )
+    assert result.sheet_count == 4
+    assert result.per_sheet_capacity[1] == 16
+    assert len(result.sheets[-1].placements) == 12
+
+    doc = fitz.open(pdf_path)
+    try:
+        for sheet in result.sheets:
+            page = doc[sheet.index]
+            placements_sizes = [(p, img_px[0], img_px[1]) for p in sheet.placements]
+            _assert_rects_inside_boxes(page, placements_sizes)
+    finally:
+        doc.close()
+
+
+def test_service_page1_render_no_overlap_within_margin(tmp_path: Path) -> None:
+    """Render page one of the 60-image run to PNG and verify visually.
+
+    No image may touch another, and none may cross the 4 mm sheet margin.
+    """
+    result, _pdf_path, _img_px = _render_service_fit_sheet(
+        tmp_path, 70, 110, 60, (4, 4, 4, 4), 2
+    )
+    assert result.sheet_count == 4
+
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 864, 1152), False)
+    img_path = tmp_path / "img.png"
+    pix.save(str(img_path))
+    req = ImpositionRequest(
+        sheet_width_mm=480,
+        sheet_height_mm=330,
+        items=[Item(design_id=1, width_mm=70, height_mm=110, quantity=60)],
+        constraints=Constraints(margins_mm=Margins(4, 4, 4, 4), gap_mm=2),
+        algorithm_version="grid-v2",
+    )
+    result = impose(req)
+    out_path = tmp_path / "page1.pdf"
+    render_print_file(
+        result, str(out_path), 480, 330, fit_mode="fit", design_paths={1: str(img_path)}
+    )
+    png_path = tmp_path / "service-page1.png"
+    doc = fitz.open(str(out_path))
+    try:
+        page = doc[0]
+        page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False).save(str(png_path))
+        assert png_path.is_file()
+
+        infos = page.get_image_info()
+        boxes = []
+        for info in infos:
+            b = info["bbox"]
+            x0, y0, x1, y1 = (v * _MM_PER_INCH / _POINTS_PER_INCH for v in b)
+            # None may cross the 4 mm sheet margin.
+            assert x0 >= 4 - 0.5, f"x0 {x0:.2f} crosses left margin"
+            assert y0 >= 4 - 0.5, f"y0 {y0:.2f} crosses top margin"
+            assert x1 <= 480 - 4 + 0.5, f"x1 {x1:.2f} crosses right margin"
+            assert y1 <= 330 - 4 + 0.5, f"y1 {y1:.2f} crosses bottom margin"
+            boxes.append((x0, y0, x1, y1))
+        # No two images may touch or overlap.
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a = boxes[i]
+                b = boxes[j]
+                assert (
+                    a[2] <= b[0] + 0.5
+                    or b[2] <= a[0] + 0.5
+                    or a[3] <= b[1] + 0.5
+                    or b[3] <= a[1] + 0.5
+                ), f"images {i} and {j} touch: {a} vs {b}"
+    finally:
+        doc.close()

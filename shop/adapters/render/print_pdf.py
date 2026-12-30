@@ -34,23 +34,26 @@ def _fit_rect(
 ) -> fitz.Rect:
     """Return a rect that fits the image inside the card maintaining aspect ratio.
 
-    When ``rotated`` is true, the image will be rotated 90 degrees after being
-    placed, so the image is fitted into the swapped card dimensions so that the
-    rotated result fills the card correctly.
+    When ``rotated`` is true, the image is drawn with rotate=90, so its displayed
+    width comes from the source height and its displayed height from the source
+    width. Those displayed dimensions are fitted into the card box, the rect sides
+    are swapped to match, and the result is centred in the card box.
     """
     if rotated:
-        scale = min(card_height_mm / image_width_px, card_width_mm / image_height_px)
+        scale = min(card_width_mm / image_height_px, card_height_mm / image_width_px)
+        rect_w = image_height_px * scale
+        rect_h = image_width_px * scale
     else:
         scale = min(card_width_mm / image_width_px, card_height_mm / image_height_px)
-    fitted_w = image_width_px * scale
-    fitted_h = image_height_px * scale
-    offset_x = (card_width_mm - fitted_w) / 2
-    offset_y = (card_height_mm - fitted_h) / 2
+        rect_w = image_width_px * scale
+        rect_h = image_height_px * scale
+    offset_x = (card_width_mm - rect_w) / 2
+    offset_y = (card_height_mm - rect_h) / 2
     return fitz.Rect(
         _mm_to_pt(x_mm + offset_x),
         _mm_to_pt(y_mm + offset_y),
-        _mm_to_pt(x_mm + offset_x + fitted_w),
-        _mm_to_pt(y_mm + offset_y + fitted_h),
+        _mm_to_pt(x_mm + offset_x + rect_w),
+        _mm_to_pt(y_mm + offset_y + rect_h),
     )
 
 
@@ -129,25 +132,30 @@ def _draw_placement(
             page_rect = source_doc[0].rect
             page_width_pt = float(page_rect.width)
             page_height_pt = float(page_rect.height)
-            # Fit the PDF page into the card rect, keeping aspect ratio.
-            scale = min(
-                card_width_mm / (page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH),
-                card_height_mm / (page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH),
-            )
+            page_width_mm = page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH
+            page_height_mm = page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH
+            card_w_pt = card_width_mm * _POINTS_PER_INCH / _MM_PER_INCH
+            card_h_pt = card_height_mm * _POINTS_PER_INCH / _MM_PER_INCH
             if rotated:
-                scale = min(
-                    card_height_mm / (page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH),
-                    card_width_mm / (page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH),
-                )
-            fitted_w_pt = page_width_pt * scale
-            fitted_h_pt = page_height_pt * scale
-            offset_x_pt = (card_width_mm * _POINTS_PER_INCH / _MM_PER_INCH - fitted_w_pt) / 2
-            offset_y_pt = (card_height_mm * _POINTS_PER_INCH / _MM_PER_INCH - fitted_h_pt) / 2
+                # Drawn with rotate=90: displayed width comes from source height,
+                # displayed height from source width. Fit into the card box and
+                # swap the rect sides so it matches before rotation.
+                scale = min(card_width_mm / page_height_mm, card_height_mm / page_width_mm)
+                rect_w_pt = page_height_pt * scale
+                rect_h_pt = page_width_pt * scale
+            else:
+                scale = min(card_width_mm / page_width_mm, card_height_mm / page_height_mm)
+                rect_w_pt = page_width_pt * scale
+                rect_h_pt = page_height_pt * scale
+            offset_x_pt = (card_w_pt - rect_w_pt) / 2
+            offset_y_pt = (card_h_pt - rect_h_pt) / 2
+            x_pt = x_mm * _POINTS_PER_INCH / _MM_PER_INCH
+            y_pt = y_mm * _POINTS_PER_INCH / _MM_PER_INCH
             fit_rect_pt = fitz.Rect(
-                x_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_x_pt,
-                y_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_y_pt,
-                x_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_x_pt + fitted_w_pt,
-                y_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_y_pt + fitted_h_pt,
+                x_pt + offset_x_pt,
+                y_pt + offset_y_pt,
+                x_pt + offset_x_pt + rect_w_pt,
+                y_pt + offset_y_pt + rect_h_pt,
             )
             page.show_pdf_page(fit_rect_pt, source_doc, 0, rotate=90 if rotated else 0)
         else:
