@@ -1093,13 +1093,8 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
             return _service_error(request, service_type, "لا يمكن قراءة الملف المرفوع.")
 
     # Validate size fits the sheet using service-specific defaults
-    settings_row = composition.get_shop_settings()
-    sheet_size = composition.active_sheet_size()
-    if settings_row is None or sheet_size is None:
-        for path in saved_paths:
-            with contextlib.suppress(OSError):
-                Path(path).unlink()
-        return _service_error(request, service_type, "لم يتم العثور على إعدادات الورقة أو المقاس.")
+    settings_row = composition.ensure_shop_settings()
+    sheet_size = composition.ensure_sheet_size()
 
     try:
         result = composition.compute_service_imposition(

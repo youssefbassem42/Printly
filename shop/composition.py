@@ -88,6 +88,22 @@ def get_shop_settings() -> ShopSettings | None:
     return row
 
 
+def ensure_shop_settings() -> ShopSettings:
+    """Return the shop settings row, creating defaults if it does not exist."""
+    row = get_shop_settings()
+    if row is not None:
+        return row
+    return cast(
+        ShopSettings,
+        ShopSettings.objects.create(
+            pk=1,
+            shop_name="المطبعة",
+            gap_mm=3,
+            margins={"top_mm": 6, "right_mm": 6, "bottom_mm": 6, "left_mm": 6},
+        ),
+    )
+
+
 def card_type_values() -> tuple[str, ...]:
     return tuple(str(value) for value, _label in CardType.choices)
 
@@ -301,6 +317,17 @@ def active_sheet_size() -> SheetSize | None:
         SheetSize.objects.filter(is_active=True).order_by("-created_at", "-pk").first()
     )
     return sheet_size
+
+
+def ensure_sheet_size() -> SheetSize:
+    """Return the active sheet size, creating a default 480x330 mm sheet if missing."""
+    sheet_size = active_sheet_size()
+    if sheet_size is not None:
+        return sheet_size
+    return cast(
+        SheetSize,
+        SheetSize.objects.create(width_mm=480, height_mm=330, is_active=True),
+    )
 
 
 def active_template_for_card_type(card_type: str) -> Template | None:
