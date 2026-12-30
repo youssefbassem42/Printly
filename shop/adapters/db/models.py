@@ -244,6 +244,8 @@ class ShopSettings(BaseModel):
     shop_name = models.CharField(max_length=200, default="المطبعة")
     gap_mm = models.PositiveIntegerField(default=3)
     margins = models.JSONField(default=_default_margins)
+    service_margin_mm = models.PositiveIntegerField(default=4)
+    service_gap_mm = models.PositiveIntegerField(default=2)
     default_price_rule = models.ForeignKey(
         PriceRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="shop_settings"
     )

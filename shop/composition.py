@@ -568,16 +568,103 @@ def service_runs() -> list[ServiceRun]:
     return rows
 
 
+def service_grid_info(
+    width_mm: int,
+    height_mm: int,
+    quantity: int,
+    sheet_width_mm: int,
+    sheet_height_mm: int,
+) -> dict[str, object]:
+    """Compute grid layout info for a service job using service defaults.
+
+    Returns columns, rows, capacity per sheet, sheets needed, and the count
+    on the last sheet. Uses service-specific margins (default 4 mm) and gap
+    (default 2 mm).
+    """
+    margins = get_service_margins()
+    gap_mm = get_service_gap_mm()
+    usable_width_mm = sheet_width_mm - margins.left_mm - margins.right_mm
+    usable_height_mm = sheet_height_mm - margins.top_mm - margins.bottom_mm
+
+    def _axis_capacity(usable_mm: int, size_mm: int) -> int:
+        if size_mm <= 0:
+            return 0
+        return (usable_mm + gap_mm) // (size_mm + gap_mm)
+
+    # Upright orientation
+    cols_upright = _axis_capacity(usable_width_mm, width_mm)
+    rows_upright = _axis_capacity(usable_height_mm, height_mm)
+    cap_upright = cols_upright * rows_upright
+
+    # Rotated orientation
+    cols_rotated = _axis_capacity(usable_width_mm, height_mm)
+    rows_rotated = _axis_capacity(usable_height_mm, width_mm)
+    cap_rotated = cols_rotated * rows_rotated
+
+    def _sheets_needed(capacity: int) -> int:
+        if capacity <= 0:
+            return 0
+        return -(-quantity // capacity)
+
+    sheets_upright = _sheets_needed(cap_upright)
+    sheets_rotated = _sheets_needed(cap_rotated)
+
+    if sheets_rotated < sheets_upright and cap_rotated > 0:
+        columns = cols_rotated
+        rows = rows_rotated
+        capacity = cap_rotated
+    else:
+        columns = cols_upright
+        rows = rows_upright
+        capacity = cap_upright
+
+    sheets_needed = _sheets_needed(capacity)
+    if sheets_needed > 0 and capacity > 0:
+        last_sheet_count = quantity - (sheets_needed - 1) * capacity
+    else:
+        last_sheet_count = quantity
+
+    return {
+        "columns": columns,
+        "rows": rows,
+        "capacity_per_sheet": capacity,
+        "sheets_needed": sheets_needed,
+        "last_sheet_count": last_sheet_count,
+    }
+
+
+def get_service_margins() -> Margins:
+    """Return the service-specific margins (4 mm each by default)."""
+    settings_row = get_shop_settings()
+    margins = (settings_row.margins or {}) if settings_row is not None else {}
+    default_margin = settings_row.service_margin_mm if settings_row else 4
+    return Margins(
+        top_mm=int(margins.get("top_mm", default_margin)),
+        right_mm=int(margins.get("right_mm", default_margin)),
+        bottom_mm=int(margins.get("bottom_mm", default_margin)),
+        left_mm=int(margins.get("left_mm", default_margin)),
+    )
+
+
+def get_service_gap_mm() -> int:
+    """Return the service-specific gap (2 mm by default)."""
+    settings_row = get_shop_settings()
+    return int(settings_row.service_gap_mm) if settings_row is not None else 2
+
+
 def compute_service_imposition(
     width_mm: int,
     height_mm: int,
     quantity: int,
     sheet_width_mm: int,
     sheet_height_mm: int,
-    margins: dict[str, int],
-    gap_mm: int,
 ) -> ImpositionResult:
-    """Run grid-v2 imposition for a service job with copies of one image size."""
+    """Run grid-v2 imposition for a service job with copies of one image size.
+
+    Uses service-specific margins (default 4 mm) and gap (default 2 mm).
+    """
+    margins = get_service_margins()
+    gap_mm = get_service_gap_mm()
     request = ImpositionRequest(
         sheet_width_mm=sheet_width_mm,
         sheet_height_mm=sheet_height_mm,
@@ -590,13 +677,8 @@ def compute_service_imposition(
             )
         ],
         constraints=Constraints(
-            margins_mm=Margins(
-                top_mm=int(margins.get("top_mm", 6)),
-                right_mm=int(margins.get("right_mm", 6)),
-                bottom_mm=int(margins.get("bottom_mm", 6)),
-                left_mm=int(margins.get("left_mm", 6)),
-            ),
-            gap_mm=int(gap_mm),
+            margins_mm=margins,
+            gap_mm=gap_mm,
         ),
         algorithm_version="grid-v2",
     )

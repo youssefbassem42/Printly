@@ -30,9 +30,18 @@ def _fit_rect(
     card_height_mm: float,
     x_mm: float,
     y_mm: float,
+    rotated: bool = False,
 ) -> fitz.Rect:
-    """Return a rect that fits the image inside the card maintaining aspect ratio."""
-    scale = min(card_width_mm / image_width_px, card_height_mm / image_height_px)
+    """Return a rect that fits the image inside the card maintaining aspect ratio.
+
+    When ``rotated`` is true, the image will be rotated 90 degrees after being
+    placed, so the image is fitted into the swapped card dimensions so that the
+    rotated result fills the card correctly.
+    """
+    if rotated:
+        scale = min(card_height_mm / image_width_px, card_width_mm / image_height_px)
+    else:
+        scale = min(card_width_mm / image_width_px, card_height_mm / image_height_px)
     fitted_w = image_width_px * scale
     fitted_h = image_height_px * scale
     offset_x = (card_width_mm - fitted_w) / 2
@@ -104,6 +113,7 @@ def _draw_placement(
     card_height_mm = placement.height_mm
     x_mm = placement.x_mm
     y_mm = placement.y_mm
+    rotated = placement.rotated
     rect = fitz.Rect(
         _mm_to_pt(x_mm),
         _mm_to_pt(y_mm),
@@ -115,7 +125,33 @@ def _draw_placement(
         if source_doc is None:
             source_doc = fitz.open(design_path)
             source_docs[design_id] = source_doc
-        page.show_pdf_page(rect, source_doc, 0, rotate=90 if placement.rotated else 0)
+        if fit_mode == "fit":
+            page_rect = source_doc[0].rect
+            page_width_pt = float(page_rect.width)
+            page_height_pt = float(page_rect.height)
+            # Fit the PDF page into the card rect, keeping aspect ratio.
+            scale = min(
+                card_width_mm / (page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH),
+                card_height_mm / (page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH),
+            )
+            if rotated:
+                scale = min(
+                    card_height_mm / (page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH),
+                    card_width_mm / (page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH),
+                )
+            fitted_w_pt = page_width_pt * scale
+            fitted_h_pt = page_height_pt * scale
+            offset_x_pt = (card_width_mm * _POINTS_PER_INCH / _MM_PER_INCH - fitted_w_pt) / 2
+            offset_y_pt = (card_height_mm * _POINTS_PER_INCH / _MM_PER_INCH - fitted_h_pt) / 2
+            fit_rect_pt = fitz.Rect(
+                x_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_x_pt,
+                y_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_y_pt,
+                x_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_x_pt + fitted_w_pt,
+                y_mm * _POINTS_PER_INCH / _MM_PER_INCH + offset_y_pt + fitted_h_pt,
+            )
+            page.show_pdf_page(fit_rect_pt, source_doc, 0, rotate=90 if rotated else 0)
+        else:
+            page.show_pdf_page(rect, source_doc, 0, rotate=90 if rotated else 0)
     else:
         if fit_mode == "fit":
             pixmap = fitz.Pixmap(design_path)
@@ -126,14 +162,15 @@ def _draw_placement(
                 card_height_mm,
                 x_mm,
                 y_mm,
+                rotated=rotated,
             )
             page.insert_image(
                 image_rect,
                 filename=design_path,
-                rotate=90 if placement.rotated else 0,
+                rotate=90 if rotated else 0,
             )
         else:
-            page.insert_image(rect, filename=design_path, rotate=90 if placement.rotated else 0)
+            page.insert_image(rect, filename=design_path, rotate=90 if rotated else 0)
 
 
 def render_print_file(

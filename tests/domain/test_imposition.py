@@ -487,3 +487,24 @@ def test_grid_v2_different_sizes_rejected() -> None:
 def test_grid_v2_card_larger_than_usable_area_raises() -> None:
     with pytest.raises(ImpossibleLayout):
         impose(_grid_v2_request(400, 400, [1]))
+
+
+def test_grid_v2_rotated_placement_dimensions() -> None:
+    """A rotated placement has swapped width/height and fits inside the card rect."""
+    # 70x110 card at margin 4/gap 2 on 480x330 sheet
+    # usable: 472x322
+    # upright: (472+2)//(70+2)=6 cols, (322+2)//(110+2)=2 rows, cap=12
+    # rotated: (472+2)//(110+2)=4 cols, (322+2)//(70+2)=4 rows, cap=16
+    # rotated wins → rotated orientation
+    result = impose(_grid_v2_request(70, 110, [1]))
+    assert result.sheet_count == 1
+    placement = result.sheets[0].placements[0]
+    assert placement.rotated is True
+    # Rotated: width_mm and height_mm are swapped (110x70)
+    assert placement.width_mm == 110
+    assert placement.height_mm == 70
+    # Placement stays inside usable area (margin 4)
+    assert placement.x_mm >= 4
+    assert placement.y_mm >= 4
+    assert placement.x_mm + placement.width_mm <= 480 - 4
+    assert placement.y_mm + placement.height_mm <= 330 - 4

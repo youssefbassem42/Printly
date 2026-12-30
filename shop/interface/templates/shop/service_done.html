@@ -6,8 +6,8 @@
   <p>الخدمة: {{ service_type_label }}</p>
   <p>عدد النسخ: {{ copies }}</p>
   <p>عدد الأوراق: <strong>{{ sheet_count }}</strong></p>
-  <p>الإجمالي: <strong class="amount">{{ total_piasters }} قرش</strong></p>
-  <p>المقدم: <strong>{{ deposit_piasters }} قرش</strong></p>
+  <p>الإجمالي: <strong class="amount">{{ total_piasters_display }}</strong></p>
+  <p>المقدم: <strong>{{ deposit_piasters_display }}</strong></p>
 </div>
 <a class="primary-link primary" href="{% url 'shop:service_print_file' pdf_path %}">تحميل ملف الطباعة (PDF)</a>
 <br>

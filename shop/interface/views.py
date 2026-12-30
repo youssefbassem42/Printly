@@ -45,7 +45,6 @@ from shop.domain.imposition import (
     Constraints,
     ImpositionRequest,
     Item,
-    Margins,
     impose,
 )
 from shop.interface.card_fields import (
@@ -1084,7 +1083,7 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
                     Path(path).unlink()
             return _service_error(request, service_type, "لا يمكن قراءة الملف المرفوع.")
 
-    # Validate size fits the sheet
+    # Validate size fits the sheet using service-specific defaults
     settings_row = composition.get_shop_settings()
     sheet_size = composition.active_sheet_size()
     if settings_row is None or sheet_size is None:
@@ -1093,7 +1092,6 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
                 Path(path).unlink()
         return _service_error(request, service_type, "لم يتم العثور على إعدادات الورقة أو المقاس.")
 
-    margins = settings_row.margins or {}
     try:
         result = composition.compute_service_imposition(
             width_mm=width_mm,
@@ -1103,8 +1101,6 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
             ),
             sheet_width_mm=int(sheet_size.width_mm),
             sheet_height_mm=int(sheet_size.height_mm),
-            margins=margins,
-            gap_mm=int(settings_row.gap_mm),
         )
     except ImpossibleLayout:
         for path in saved_paths:
@@ -1130,9 +1126,9 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
                 Path(path).unlink()
         return _service_error(request, service_type, "نوع الورق غير صالح.")
 
-    fit_mode = str(request.POST.get("fit_mode", "crop")).strip()
+    fit_mode = str(request.POST.get("fit_mode", "fit")).strip()
     if fit_mode not in {"crop", "fit"}:
-        fit_mode = "crop"
+        fit_mode = "fit"
 
     rule = composition.price_rule_for_settings(settings_row)
     if rule is None:
@@ -1145,6 +1141,14 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         sheet_count=result.sheet_count,
         paper_price_piasters=int(paper_record.price_per_sheet_piasters),
         rule=rule,
+    )
+
+    grid = composition.service_grid_info(
+        width_mm=width_mm,
+        height_mm=height_mm,
+        quantity=copies,
+        sheet_width_mm=int(sheet_size.width_mm),
+        sheet_height_mm=int(sheet_size.height_mm),
     )
 
     # Store in session for the confirm step
@@ -1162,6 +1166,7 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         "sheet_count": result.sheet_count,
         "total_piasters": total_piasters,
         "deposit_piasters": deposit_piasters,
+        "grid": grid,
     }
     request.session[draft_key] = draft
 
@@ -1171,8 +1176,8 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         "رص صورة واحدة" if service_type == "single_image" else "رص صور"
     )
     context["sheet_count"] = result.sheet_count
-    context["total_piasters"] = total_piasters
-    context["deposit_piasters"] = deposit_piasters
+    context["total_piasters_display"] = format_piasters(total_piasters) + " جنيه"
+    context["deposit_piasters_display"] = format_piasters(deposit_piasters) + " جنيه"
     context["paper_name"] = str(paper_record.name)
     context["width_cm"] = width_cm
     context["height_cm"] = height_cm
@@ -1183,6 +1188,11 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
     context["fit_mode_label"] = (
         "قص لتغطية المقاس" if fit_mode == "crop" else "كامل مع حواف بيضا"
     )
+    context["grid_columns"] = grid["columns"]
+    context["grid_rows"] = grid["rows"]
+    context["grid_capacity"] = grid["capacity_per_sheet"]
+    context["grid_sheets"] = grid["sheets_needed"]
+    context["grid_last_sheet"] = grid["last_sheet_count"]
     return render(request, "shop/service_confirm.html", context)
 
 
@@ -1266,13 +1276,8 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
         sheet_height_mm=int(sheet_size.height_mm),
         items=items,
         constraints=Constraints(
-            margins_mm=Margins(
-                top_mm=int((settings_row.margins or {}).get("top_mm", 6)),
-                right_mm=int((settings_row.margins or {}).get("right_mm", 6)),
-                bottom_mm=int((settings_row.margins or {}).get("bottom_mm", 6)),
-                left_mm=int((settings_row.margins or {}).get("left_mm", 6)),
-            ),
-            gap_mm=int(settings_row.gap_mm),
+            margins_mm=composition.get_service_margins(),
+            gap_mm=composition.get_service_gap_mm(),
         ),
         algorithm_version="grid-v2",
     )
@@ -1325,8 +1330,8 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     )
     context["pdf_path"] = str(rendered)
     context["sheet_count"] = sheet_count
-    context["total_piasters"] = total_piasters
-    context["deposit_piasters"] = deposit_piasters
+    context["total_piasters_display"] = format_piasters(total_piasters) + " جنيه"
+    context["deposit_piasters_display"] = format_piasters(deposit_piasters) + " جنيه"
     context["copies"] = copies
     return render(request, "shop/service_done.html", context)
 

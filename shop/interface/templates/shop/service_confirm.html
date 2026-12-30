@@ -8,9 +8,9 @@
   <p>المقاس: {{ width_cm }}×{{ height_cm }} سم</p>
   <p>نوع الورق: {{ paper_name }}</p>
   <p>وضع الملاءمة: {{ fit_mode_label }}</p>
-  <p>عدد الأوراق: <strong>{{ sheet_count }}</strong></p>
-  <p>الإجمالي: <strong class="amount">{{ total_piasters }} قرش</strong></p>
-  <p>المقدم: <strong>{{ deposit_piasters }} قرش</strong></p>
+  <p>التخطيط: <strong>{{ grid_columns }} × {{ grid_rows }} = {{ grid_capacity }}</strong> كارت لكل ورقة، عدد الأوراق المطلوبة <strong>{{ grid_sheets }}</strong>، آخر ورقة بها <strong>{{ grid_last_sheet }}</strong> كارت.</p>
+  <p>الإجمالي: <strong class="amount">{{ total_piasters_display }}</strong></p>
+  <p>المقدم: <strong>{{ deposit_piasters_display }}</strong></p>
 </div>
 <form method="post" action="{% url 'shop:service_confirm' %}">
   {% csrf_token %}
