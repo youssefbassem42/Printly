@@ -360,6 +360,7 @@ def run_factory(
     request_json: dict[str, object],
     result_json: dict[str, object],
     sheet_count: int,
+    copy_count: int,
     is_current: bool,
     algorithm_version: str,
 ) -> ImpositionRun:
@@ -370,6 +371,7 @@ def run_factory(
             request_json=request_json,
             result_json=result_json,
             sheet_count=sheet_count,
+            copy_count=copy_count,
             is_current=is_current,
             algorithm_version=algorithm_version,
         ),
@@ -512,7 +514,13 @@ def render_print_file_for_run(order: Order, run: object) -> str:
     sheet_width_mm, sheet_height_mm = sheet_size_from_request_payload(request_payload)
     result = imposition_result_from_payload(result_payload)
     out_path = shop_files_dir() / "orders" / str(order.pk) / f"print-{run_model.pk}.pdf"
-    rendered = render_print_file(result, out_path, sheet_width_mm, sheet_height_mm)
+    rendered = render_print_file(
+        result,
+        out_path,
+        sheet_width_mm,
+        sheet_height_mm,
+        collapse_sheets=True,
+    )
     return str(rendered)
 
 

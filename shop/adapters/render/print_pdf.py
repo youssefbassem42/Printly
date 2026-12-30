@@ -188,17 +188,38 @@ def render_print_file(
     sheet_height_mm: int,
     fit_mode: str = "crop",
     design_paths: dict[int, str] | None = None,
+    collapse_sheets: bool = False,
 ) -> Path:
-    """Render one page per sheet at the explicit sheet size, byte-identically for the same run."""
+    """Render one page per sheet at the explicit sheet size, byte-identically for the same run.
+
+    When ``collapse_sheets`` is true (card orders and single-image service),
+    the output is at most two pages: one full sheet, plus one remainder page
+    only when the quantity does not divide evenly. The caller reprints the
+    full sheet page as many times as needed.
+    """
     if sheet_width_mm <= 0 or sheet_height_mm <= 0:
         raise ValueError("sheet dimensions must be positive")
     output = Path(out_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     width_mm, height_mm = sheet_width_mm, sheet_height_mm
+
+    sheets = result.sheets
+    if collapse_sheets and sheets:
+        capacity = result.per_sheet_capacity.get(
+            sheets[0].placements[0].design_id, len(sheets[0].placements)
+        )
+        last = sheets[-1]
+        if len(sheets) == 1 or len(last.placements) == capacity:
+            # Single sheet, or divides evenly: one full sheet page only.
+            sheets = [sheets[0]]
+        else:
+            # Full sheet page + remainder page.
+            sheets = [sheets[0], last]
+
     source_docs: dict[int, Any] = {}
     doc = fitz.open()
     try:
-        for page_index, sheet in enumerate(result.sheets):
+        for page_index, sheet in enumerate(sheets):
             page = doc.new_page(width=_mm_to_pt(width_mm), height=_mm_to_pt(height_mm))
             if page_index == 0:
                 _draw_calibration_bar(page)
@@ -343,6 +364,7 @@ def render_print_file_from_payload(
     sheet_height_mm: int,
     fit_mode: str = "crop",
     design_paths: dict[int, str] | None = None,
+    collapse_sheets: bool = False,
 ) -> Path:
     return render_print_file(
         imposition_result_from_payload(payload),
@@ -351,4 +373,5 @@ def render_print_file_from_payload(
         sheet_height_mm,
         fit_mode=fit_mode,
         design_paths=design_paths,
+        collapse_sheets=collapse_sheets,
     )

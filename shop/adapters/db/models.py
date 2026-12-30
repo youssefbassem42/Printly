@@ -199,6 +199,7 @@ class ImpositionRun(BaseModel):
     request_json = models.JSONField()
     result_json = models.JSONField()
     sheet_count = models.PositiveIntegerField()
+    copy_count = models.PositiveIntegerField(default=1)
     is_current = models.BooleanField(default=True)
     algorithm_version = models.CharField(max_length=32)
     print_file_path = models.CharField(max_length=512, blank=True, default="")

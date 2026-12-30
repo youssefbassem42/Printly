@@ -837,6 +837,15 @@ def _render_print_screen(
         customer_name=_order_customer_name(order),
         back_url=reverse("shop:preview", args=[order.pk]),
     )
+    copy_count = int(getattr(current_run, "copy_count", 1) or 1)
+    full_sheets = copy_count // capacity if capacity else 0
+    remainder = copy_count % capacity if capacity else 0
+    if remainder > 0:
+        print_instruction = (
+            f"اطبع الصفحة الأولى {full_sheets} مرات، والصفحة الثانية مرة واحدة"
+        )
+    else:
+        print_instruction = f"اطبع الصفحة الأولى {full_sheets} مرات"
     context.update(
         {
             "paper_name": str(paper_record.name) if paper_record is not None else "",
@@ -849,6 +858,7 @@ def _render_print_screen(
             "print_error": print_error,
             "print_success": request.GET.get("sent") == "1",
             "print_sent_message": _PRINT_SENT_MESSAGE,
+            "print_instruction": print_instruction,
         }
     )
     return render(request, "shop/print.html", context)
@@ -1364,6 +1374,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
         int(sheet_size.height_mm),
         fit_mode=fit_mode,
         design_paths=design_paths,
+        collapse_sheets=(service_type == "single_image"),
     )
 
     # Record service run

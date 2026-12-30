@@ -453,6 +453,7 @@ class RunFactory(Protocol):
         request_json: dict[str, object],
         result_json: dict[str, object],
         sheet_count: int,
+        copy_count: int,
         is_current: bool,
         algorithm_version: str,
     ) -> ImpositionRunRecord: ...
@@ -516,6 +517,7 @@ def run_imposition(
             request_json=request_payload,
             result_json=result_payload,
             sheet_count=result.sheet_count,
+            copy_count=order.quantity_cards,
             is_current=True,
             algorithm_version=result.algorithm_version,
         )

@@ -9,6 +9,7 @@
   <p data-sheet-count="{{ sheet_count }}">عدد الأوراق: {{ sheet_count }}</p>
   <p data-capacity="{{ per_sheet_capacity }}">السعة لكل ورقة: {{ per_sheet_capacity }}</p>
 </div>
+<p class="done" role="status">{{ print_instruction }}</p>
 {% if print_error %}<p class="error" role="alert">{{ print_error }}</p>{% endif %}
 {% if print_success %}<p class="done" role="status">{{ print_sent_message }}</p>{% endif %}
 {% if print_file_available %}
