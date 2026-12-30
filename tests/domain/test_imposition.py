@@ -391,3 +391,99 @@ def test_cutline_type_is_used() -> None:
     request = _request(90, 200, 6)
     result = impose(request)
     assert all(isinstance(line, CutLine) for sheet in result.sheets for line in sheet.cut_lines)
+
+
+# --- grid-v2 tests -----------------------------------------------------------
+
+def _grid_v2_request(
+    width_mm: int,
+    height_mm: int,
+    quantities: list[int],
+    margin_mm: int = 6,
+    gap_mm: int = 3,
+    design_ids: list[int] | None = None,
+) -> ImpositionRequest:
+    if design_ids is None:
+        design_ids = list(range(1, len(quantities) + 1))
+    return ImpositionRequest(
+        sheet_width_mm=480,
+        sheet_height_mm=330,
+        items=[
+            Item(
+                design_id=design_ids[i],
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=quantities[i],
+            )
+            for i in range(len(quantities))
+        ],
+        constraints=Constraints(
+            margins_mm=Margins(
+                top_mm=margin_mm,
+                right_mm=margin_mm,
+                bottom_mm=margin_mm,
+                left_mm=margin_mm,
+            ),
+            gap_mm=gap_mm,
+        ),
+        algorithm_version="grid-v2",
+    )
+
+
+def test_grid_v2_same_capacity_as_grid_v1() -> None:
+    """grid-v2 gives the same per-sheet capacity as grid-v1 for the same size."""
+    v1 = impose(_request(90, 200, 13))
+    v2 = impose(_grid_v2_request(90, 200, [13]))
+    assert v1.per_sheet_capacity == v2.per_sheet_capacity
+
+
+def test_grid_v2_remainder_sheet_only_when_not_divisible() -> None:
+    """A remainder sheet appears only when the count does not divide evenly."""
+    # 12 cards, capacity 6 per sheet → 2 sheets, no remainder
+    result = impose(_grid_v2_request(90, 200, [12]))
+    assert result.sheet_count == 2
+    assert all(len(sheet.placements) == 6 for sheet in result.sheets)
+
+    # 13 cards, capacity 6 per sheet → 3 sheets, last sheet has 1
+    result = impose(_grid_v2_request(90, 200, [13]))
+    assert result.sheet_count == 3
+    assert len(result.sheets[0].placements) == 6
+    assert len(result.sheets[1].placements) == 6
+    assert len(result.sheets[2].placements) == 1
+
+
+def test_grid_v2_multiple_items_filled_in_order() -> None:
+    """Items are placed in order, filling one sheet before the next."""
+    result = impose(_grid_v2_request(90, 200, [5, 5], design_ids=[1, 2]))
+    # Capacity is 6 per sheet (rotated orientation). 10 items → 2 sheets.
+    assert result.sheet_count == 2
+    # Items are placed in order across sheets: sheet 0 gets 5 of design 1 + 1 of design 2
+    sheet0 = result.sheets[0]
+    assert len(sheet0.placements) == 6
+    assert [p.design_id for p in sheet0.placements[:5]] == [1, 1, 1, 1, 1]
+    assert sheet0.placements[5].design_id == 2
+    # Sheet 1 gets the remaining 4 of design 2
+    sheet1 = result.sheets[1]
+    assert len(sheet1.placements) == 4
+    assert all(p.design_id == 2 for p in sheet1.placements)
+
+
+def test_grid_v2_different_sizes_rejected() -> None:
+    """Items with different widths/heights are rejected with a clear error."""
+    request = ImpositionRequest(
+        sheet_width_mm=480,
+        sheet_height_mm=330,
+        items=[
+            Item(design_id=1, width_mm=90, height_mm=200, quantity=1),
+            Item(design_id=2, width_mm=100, height_mm=200, quantity=1),
+        ],
+        constraints=Constraints(margins_mm=Margins(6, 6, 6, 6)),
+        algorithm_version="grid-v2",
+    )
+    with pytest.raises(ImpossibleLayout, match=r"same width and height"):
+        impose(request)
+
+
+def test_grid_v2_card_larger_than_usable_area_raises() -> None:
+    with pytest.raises(ImpossibleLayout):
+        impose(_grid_v2_request(400, 400, [1]))

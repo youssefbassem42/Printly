@@ -1,0 +1,15 @@
+{% extends "shop/base.html" %}
+{% block title %}تم إنتاج ملف الطباعة{% endblock %}
+{% block content %}
+<h1>تم إنتاج ملف الطباعة</h1>
+<div class="summary-box">
+  <p>الخدمة: {{ service_type_label }}</p>
+  <p>عدد النسخ: {{ copies }}</p>
+  <p>عدد الأوراق: <strong>{{ sheet_count }}</strong></p>
+  <p>الإجمالي: <strong class="amount">{{ total_piasters }} قرش</strong></p>
+  <p>المقدم: <strong>{{ deposit_piasters }} قرش</strong></p>
+</div>
+<a class="primary-link primary" href="{% url 'shop:service_print_file' pdf_path %}">تحميل ملف الطباعة (PDF)</a>
+<br>
+<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+{% endblock %}

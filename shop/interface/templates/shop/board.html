@@ -1,0 +1,61 @@
+{% extends "shop/base.html" %}
+{% block title %}اللوحة{% endblock %}
+{% block content %}
+<h1>اللوحة</h1>
+<section>
+  <h2>خدمات</h2>
+  <div class="choice-grid">
+    <a class="choice-button" href="{% url 'shop:service_single' %}">رص صورة واحدة</a>
+    <a class="choice-button" href="{% url 'shop:service_multi' %}">رص صور</a>
+  </div>
+</section>
+
+{% if orders %}
+<section>
+  <h2>آخر الطلبات</h2>
+  <table>
+    <thead>
+      <tr><th>رقم الطلب</th><th>العميل</th><th>الحالة</th><th>التاريخ</th></tr>
+    </thead>
+    <tbody>
+      {% for order in orders %}
+      <tr>
+        <td>{{ order.pk }}</td>
+        <td>{{ order.customer.name }}</td>
+        <td>{{ order.status }}</td>
+        <td>{{ order.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if service_runs %}
+<section>
+  <h2>أعمال الخدمات</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>الخدمة</th><th>عدد الصور</th><th>المقاس</th><th>وضع الملاءمة</th>
+        <th>الأوراق</th><th>الإجمالي</th><th>المستخدم</th><th>التاريخ</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for run in service_runs %}
+      <tr>
+        <td>{{ run.get_service_type_display }}</td>
+        <td>{{ run.image_count }}</td>
+        <td>{{ run.width_cm }}×{{ run.height_cm }} سم</td>
+        <td>{{ run.get_fit_mode_display }}</td>
+        <td>{{ run.sheet_count }}</td>
+        <td>{{ run.total_piasters }} قرش</td>
+        <td>{{ run.user }}</td>
+        <td>{{ run.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

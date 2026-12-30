@@ -31,6 +31,7 @@ __all__ = [
     "Payment",
     "PreviewVersion",
     "PriceRule",
+    "ServiceRun",
     "SheetSize",
     "ShopSettings",
     "StatusEvent",
@@ -252,3 +253,28 @@ class ShopSettings(BaseModel):
         constraints: ClassVar[list[object]] = [
             models.CheckConstraint(condition=models.Q(pk=1), name="shop_settings_singleton")
         ]
+
+
+class ServiceRun(BaseModel):
+    class ServiceType(models.TextChoices):
+        SINGLE_IMAGE = "single_image", "رص صورة واحدة"
+        MULTI_IMAGE = "multi_image", "رص صور"
+
+    class FitMode(models.TextChoices):
+        CROP = "crop", "قص لتغطية المقاس"
+        FIT = "fit", "كامل مع حواف بيضا"
+
+    user = models.CharField(max_length=120)
+    service_type = models.CharField(max_length=32, choices=ServiceType.choices)
+    image_count = models.PositiveIntegerField()
+    width_cm = models.PositiveIntegerField()
+    height_cm = models.PositiveIntegerField()
+    fit_mode = models.CharField(max_length=16, choices=FitMode.choices)
+    sheet_count = models.PositiveIntegerField()
+    paper_type = models.ForeignKey(PaperType, on_delete=models.PROTECT, related_name="service_runs")
+    total_piasters = models.PositiveIntegerField()
+    deposit_piasters = models.PositiveIntegerField()
+    file_path = models.CharField(max_length=512)
+
+    class Meta:
+        ordering = ("-created_at",)

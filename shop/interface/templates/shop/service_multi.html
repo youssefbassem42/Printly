@@ -1,0 +1,36 @@
+{% extends "shop/base.html" %}
+{% block title %}{{ service_type_label }}{% endblock %}
+{% block content %}
+<h1>{{ service_type_label }}</h1>
+{% if error %}
+<p class="error">{{ error }}</p>
+{% endif %}
+<form method="post" action="{% url 'shop:service_multi' %}" enctype="multipart/form-data">
+  {% csrf_token %}
+  <label for="id_design_file">صور التصميم (JPG أو PNG، بلا حد)</label>
+  <input id="id_design_file" type="file" name="design_file" accept=".jpg,.jpeg,.png" multiple required>
+  <label for="id_width_cm">العرض (سم) — يُطبق على كل الصور</label>
+  <input id="id_width_cm" type="number" name="width_cm" min="1" value="10" required>
+  <label for="id_height_cm">الارتفاع (سم) — يُطبق على كل الصور</label>
+  <input id="id_height_cm" type="number" name="height_cm" min="1" value="7" required>
+  <label for="id_paper_type_id">نوع الورق</label>
+  <div class="paper-list">
+    {% for paper in papers %}
+    <label class="paper-choice" for="id_paper_{{ paper.id }}">
+      <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
+      <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
+    </label>
+    {% endfor %}
+  </div>
+  <label>وضع الملاءمة</label>
+  <div style="margin: 8px 0;">
+    <label style="display: block; margin: 4px 0;">
+      <input type="radio" name="fit_mode" value="crop" checked> قص لتغطية المقاس
+    </label>
+    <label style="display: block; margin: 4px 0;">
+      <input type="radio" name="fit_mode" value="fit"> كامل مع حواف بيضا
+    </label>
+  </div>
+  <button class="primary" type="submit">احسب السعر وأظهر الملخص</button>
+</form>
+{% endblock %}

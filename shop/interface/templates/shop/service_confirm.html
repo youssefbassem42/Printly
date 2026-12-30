@@ -1,0 +1,20 @@
+{% extends "shop/base.html" %}
+{% block title %}ملخص الخدمة{% endblock %}
+{% block content %}
+<h1>ملخص {{ service_type_label }}</h1>
+<div class="summary-box">
+  <p>الخدمة: {{ service_type_label }}</p>
+  <p>عدد الصور: <strong>{{ display_count }}</strong></p>
+  <p>المقاس: {{ width_cm }}×{{ height_cm }} سم</p>
+  <p>نوع الورق: {{ paper_name }}</p>
+  <p>وضع الملاءمة: {{ fit_mode_label }}</p>
+  <p>عدد الأوراق: <strong>{{ sheet_count }}</strong></p>
+  <p>الإجمالي: <strong class="amount">{{ total_piasters }} قرش</strong></p>
+  <p>المقدم: <strong>{{ deposit_piasters }} قرش</strong></p>
+</div>
+<form method="post" action="{% url 'shop:service_confirm' %}">
+  {% csrf_token %}
+  <button class="primary" type="submit">إنتاج ملف الطباعة</button>
+</form>
+<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+{% endblock %}

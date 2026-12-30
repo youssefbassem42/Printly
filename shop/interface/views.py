@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict, cast
 
+import fitz
 from django.conf import settings as django_settings
 from django.contrib.auth.decorators import login_required
 from django.http import (
@@ -24,6 +25,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from shop import composition
+from shop.adapters.render.print_pdf import render_print_file
 from shop.application import use_cases
 from shop.application.formatting import (
     card_type_label,
@@ -38,7 +40,14 @@ from shop.application.use_cases import (
     OrderNotPriced,
     ProductionBlocked,
 )
-from shop.composition import Order, PreviewVersion
+from shop.composition import Order, PreviewVersion, shop_files_dir
+from shop.domain.imposition import (
+    Constraints,
+    ImpositionRequest,
+    Item,
+    Margins,
+    impose,
+)
 from shop.interface.card_fields import (
     card_field_names_for_card_type,
     card_fields_for_card_type,
@@ -164,7 +173,7 @@ def _order_customer_name(order: Order) -> str:
 
 def _screen_context(
     *,
-    step: int,
+    step: int | None = None,
     order_id: int | None = None,
     customer_name: str = "",
     back_url: str | None = None,
@@ -974,4 +983,361 @@ def invoice_pdf(request: HttpRequest, order_id: int) -> HttpResponse:
     content = composition.read_file_bytes(invoice_path)
     response = HttpResponse(content, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="invoice-order-{order.pk}.pdf"'
+    return response
+
+
+# --- Services -----------------------------------------------------------------
+
+_SERVICE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
+@_login_required
+def board(request: HttpRequest) -> HttpResponse:
+    """Dashboard board: orders and service runs side by side, with service links."""
+    orders = composition.get_recent_orders()
+    runs = composition.service_runs()
+    context = _screen_context(step=None)
+    context["orders"] = orders
+    context["service_runs"] = runs
+    return render(request, "shop/board.html", context)
+
+
+@_login_required
+def service_single(request: HttpRequest) -> HttpResponse:
+    """رص صورة واحدة: upload one image, enter cm size and copies, get price and PDF."""
+    if request.method == "POST":
+        return _service_submit(request, "single_image")
+    return _service_form(request, "single_image")
+
+
+@_login_required
+def service_multi(request: HttpRequest) -> HttpResponse:
+    """رص صور: upload many images, enter shared cm size, get price and PDF."""
+    if request.method == "POST":
+        return _service_submit(request, "multi_image")
+    return _service_form(request, "multi_image")
+
+
+def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
+    context = _screen_context(step=None)
+    context["service_type"] = service_type
+    context["service_type_label"] = (
+        "رص صورة واحدة" if service_type == "single_image" else "رص صور"
+    )
+    context["papers"] = [
+        {
+            "id": int(paper.pk),
+            "name": str(paper.name),
+            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
+        }
+        for paper in composition.active_paper_types()
+    ]
+    template = (
+        "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
+    )
+    return render(request, template, context)
+
+
+def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
+    uploaded = request.FILES.getlist("design_file")
+    if not uploaded:
+        return _service_error(request, service_type, "لا توجد صور. يرجى رفع صورة واحدة على الأقل.")
+
+    width_raw = str(request.POST.get("width_cm", "")).strip()
+    height_raw = str(request.POST.get("height_cm", "")).strip()
+    try:
+        width_cm = int(width_raw)
+        height_cm = int(height_raw)
+    except (ValueError, TypeError):
+        return _service_error(
+            request, service_type, "المقاس يجب أن يكون عدداً صحيحاً أكبر من صفر بالسنتيمتر."
+        )
+    if width_cm <= 0 or height_cm <= 0:
+        return _service_error(
+            request, service_type, "المقاس يجب أن يكون أكبر من صفر بالسنتيمتر."
+        )
+
+    width_mm = width_cm * 10
+    height_mm = height_cm * 10
+
+    # Validate files are JPG/PNG and readable
+    saved_paths: list[str] = []
+    for upload in uploaded:
+        suffix = Path(upload.name).suffix.lower()
+        if suffix not in _SERVICE_IMAGE_SUFFIXES:
+            for path in saved_paths:
+                with contextlib.suppress(OSError):
+                    Path(path).unlink()
+            return _service_error(
+                request,
+                service_type,
+                "نوع ملف غير مدعوم. يرجى رفع ملف JPG أو PNG فقط.",
+            )
+        try:
+            path = composition.save_service_image(upload)
+            # Verify readable
+            fitz.open(path).close()
+            saved_paths.append(path)
+        except Exception:
+            for path in saved_paths:
+                with contextlib.suppress(OSError):
+                    Path(path).unlink()
+            return _service_error(request, service_type, "لا يمكن قراءة الملف المرفوع.")
+
+    # Validate size fits the sheet
+    settings_row = composition.get_shop_settings()
+    sheet_size = composition.active_sheet_size()
+    if settings_row is None or sheet_size is None:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(request, service_type, "لم يتم العثور على إعدادات الورقة أو المقاس.")
+
+    margins = settings_row.margins or {}
+    try:
+        result = composition.compute_service_imposition(
+            width_mm=width_mm,
+            height_mm=height_mm,
+            quantity=len(saved_paths) if service_type == "multi_image" else int(
+                request.POST.get("copies", "1")
+            ),
+            sheet_width_mm=int(sheet_size.width_mm),
+            sheet_height_mm=int(sheet_size.height_mm),
+            margins=margins,
+            gap_mm=int(settings_row.gap_mm),
+        )
+    except ImpossibleLayout:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request,
+            service_type,
+            "التصميم لا يناسب الورقة الحالية مع الهوامش والفاصل المحددة.",
+        )
+
+    copies = (
+        int(request.POST.get("copies", "1"))
+        if service_type == "single_image"
+        else len(saved_paths)
+    )
+
+    paper_type_id = int(request.POST.get("paper_type_id", "0"))
+    paper_record = composition.get_active_paper_type(paper_type_id)
+    if paper_record is None:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(request, service_type, "نوع الورق غير صالح.")
+
+    fit_mode = str(request.POST.get("fit_mode", "crop")).strip()
+    if fit_mode not in {"crop", "fit"}:
+        fit_mode = "crop"
+
+    rule = composition.price_rule_for_settings(settings_row)
+    if rule is None:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(request, service_type, "لم يتم العثور على قاعدة التسعير.")
+
+    total_piasters, deposit_piasters = composition.price_service_job(
+        sheet_count=result.sheet_count,
+        paper_price_piasters=int(paper_record.price_per_sheet_piasters),
+        rule=rule,
+    )
+
+    # Store in session for the confirm step
+    draft_key = "shop_service_draft"
+    draft = {
+        "service_type": service_type,
+        "image_paths": saved_paths,
+        "width_cm": width_cm,
+        "height_cm": height_cm,
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "copies": copies,
+        "paper_type_id": paper_type_id,
+        "fit_mode": fit_mode,
+        "sheet_count": result.sheet_count,
+        "total_piasters": total_piasters,
+        "deposit_piasters": deposit_piasters,
+    }
+    request.session[draft_key] = draft
+
+    context = _screen_context(step=None)
+    context["service_type"] = service_type
+    context["service_type_label"] = (
+        "رص صورة واحدة" if service_type == "single_image" else "رص صور"
+    )
+    context["sheet_count"] = result.sheet_count
+    context["total_piasters"] = total_piasters
+    context["deposit_piasters"] = deposit_piasters
+    context["paper_name"] = str(paper_record.name)
+    context["width_cm"] = width_cm
+    context["height_cm"] = height_cm
+    context["copies"] = copies
+    context["image_count"] = len(saved_paths)
+    context["display_count"] = copies if service_type == "single_image" else len(saved_paths)
+    context["fit_mode"] = fit_mode
+    context["fit_mode_label"] = (
+        "قص لتغطية المقاس" if fit_mode == "crop" else "كامل مع حواف بيضا"
+    )
+    return render(request, "shop/service_confirm.html", context)
+
+
+def _service_error(
+    request: HttpRequest, service_type: str, message: str
+) -> HttpResponse:
+    context = _screen_context(step=None)
+    context["service_type"] = service_type
+    context["service_type_label"] = (
+        "رص صورة واحدة" if service_type == "single_image" else "رص صور"
+    )
+    context["error"] = message
+    context["papers"] = [
+        {
+            "id": int(paper.pk),
+            "name": str(paper.name),
+            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
+        }
+        for paper in composition.active_paper_types()
+    ]
+    template = (
+        "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
+    )
+    return render(request, template, context)
+
+
+@_login_required
+def service_confirm(request: HttpRequest) -> HttpResponse:
+    """Produce the print-ready PDF and record the service run."""
+    draft_key = "shop_service_draft"
+    draft = request.session.get(draft_key)
+    if not draft:
+        return redirect("shop:board")
+
+    if request.method != "POST":
+        return redirect("shop:board")
+
+    service_type = str(draft["service_type"])
+    image_paths = draft["image_paths"]
+    width_mm = int(draft["width_mm"])
+    height_mm = int(draft["height_mm"])
+    copies = int(draft["copies"])
+    paper_type_id = int(draft["paper_type_id"])
+    fit_mode = str(draft["fit_mode"])
+    sheet_count = int(draft["sheet_count"])
+    total_piasters = int(draft["total_piasters"])
+    deposit_piasters = int(draft["deposit_piasters"])
+
+    paper_record = composition.get_active_paper_type(paper_type_id)
+    if paper_record is None:
+        return redirect("shop:board")
+
+    settings_row = composition.get_shop_settings()
+    sheet_size = composition.active_sheet_size()
+    if settings_row is None or sheet_size is None:
+        return redirect("shop:board")
+
+    # Build imposition request for rendering
+    if service_type == "single_image":
+        items = [
+            Item(
+                design_id=1,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=copies,
+            )
+        ]
+    else:
+        items = [
+            Item(
+                design_id=i + 1,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=1,
+            )
+            for i in range(len(image_paths))
+        ]
+
+    request_obj = ImpositionRequest(
+        sheet_width_mm=int(sheet_size.width_mm),
+        sheet_height_mm=int(sheet_size.height_mm),
+        items=items,
+        constraints=Constraints(
+            margins_mm=Margins(
+                top_mm=int((settings_row.margins or {}).get("top_mm", 6)),
+                right_mm=int((settings_row.margins or {}).get("right_mm", 6)),
+                bottom_mm=int((settings_row.margins or {}).get("bottom_mm", 6)),
+                left_mm=int((settings_row.margins or {}).get("left_mm", 6)),
+            ),
+            gap_mm=int(settings_row.gap_mm),
+        ),
+        algorithm_version="grid-v2",
+    )
+    result = impose(request_obj)
+
+    # Build design_paths mapping design_id -> saved file path
+    design_paths: dict[int, str] = {
+        i + 1: str(path) for i, path in enumerate(image_paths)
+    }
+
+    # Render print file
+    out_path = (
+        shop_files_dir()
+        / "services"
+        / f"service-{composition.now().strftime('%Y%m%d%H%M%S')}.pdf"
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    rendered = render_print_file(
+        result,
+        str(out_path),
+        int(sheet_size.width_mm),
+        int(sheet_size.height_mm),
+        fit_mode=fit_mode,
+        design_paths=design_paths,
+    )
+
+    # Record service run
+    user_name = str(request.user.get_username()) if request.user.is_authenticated else "operator"
+    composition.create_service_run(
+        user=user_name,
+        service_type=service_type,
+        image_count=len(image_paths),
+        width_cm=int(draft["width_cm"]),
+        height_cm=int(draft["height_cm"]),
+        fit_mode=fit_mode,
+        sheet_count=sheet_count,
+        paper_type=paper_record,
+        total_piasters=total_piasters,
+        deposit_piasters=deposit_piasters,
+        file_path=str(rendered),
+    )
+
+    # Clean up session draft
+    request.session.pop(draft_key, None)
+
+    context = _screen_context(step=None)
+    context["service_type"] = service_type
+    context["service_type_label"] = (
+        "رص صورة واحدة" if service_type == "single_image" else "رص صور"
+    )
+    context["pdf_path"] = str(rendered)
+    context["sheet_count"] = sheet_count
+    context["total_piasters"] = total_piasters
+    context["deposit_piasters"] = deposit_piasters
+    context["copies"] = copies
+    return render(request, "shop/service_done.html", context)
+
+
+@_login_required
+def service_print_file(request: HttpRequest, path: str) -> HttpResponse:
+    """Serve a produced service print file for download."""
+    safe_path = Path(path)
+    if not safe_path.is_file() or not str(safe_path).startswith(str(shop_files_dir())):
+        raise Http404("print file not found")
+    content = composition.read_file_bytes(safe_path)
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = 'attachment; filename="service-print.pdf"'
     return response

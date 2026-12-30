@@ -371,6 +371,8 @@ def _verify_result(
 
 
 def impose(request: ImpositionRequest) -> ImpositionResult:
+    if request.algorithm_version == "grid-v2":
+        return _impose_grid_v2(request)
     item, margins, usable_width_mm, usable_height_mm = _validate_request(request)
     constraints = request.constraints
     required_gap_mm = _required_gap_mm(item, constraints)
@@ -416,3 +418,219 @@ def impose(request: ImpositionRequest) -> ImpositionResult:
     )
     _verify_result(request, item, margins, required_gap_mm, orientation, result)
     return result
+
+
+def _impose_grid_v2(request: ImpositionRequest) -> ImpositionResult:
+    """grid-v2: many items sharing one size, placed in order, one sheet at a time.
+
+    Keeps every grid-v1 rule: same sheet size, margins, gap, capacity per sheet,
+    and cut lines. All items must share the same width and height.
+    """
+    if not request.items:
+        raise ImpossibleLayout("grid-v2 requires at least one item")
+
+    first_item = request.items[0]
+    for item in request.items[1:]:
+        if item.width_mm != first_item.width_mm or item.height_mm != first_item.height_mm:
+            raise ImpossibleLayout(
+                "G-5.4: grid-v2 requires all items to share the same width and height"
+            )
+
+    constraints = request.constraints
+    margins = constraints.margins_mm
+
+    if request.sheet_width_mm <= 0 or request.sheet_height_mm <= 0:
+        raise ImpossibleLayout("sheet dimensions must be positive")
+    if first_item.width_mm <= 0 or first_item.height_mm <= 0:
+        raise ImpossibleLayout("card dimensions must be positive")
+    if first_item.bleed_mm < 0:
+        raise ImpossibleLayout("bleed must not be negative")
+    if constraints.gap_mm < 2:
+        raise ImpossibleLayout("G-9: gap_mm below 2 is invalid")
+    if constraints.draw_crop_marks and constraints.marks_space_mm < 0:
+        raise ImpossibleLayout("marks space must not be negative")
+    if min(margins.top_mm, margins.right_mm, margins.bottom_mm, margins.left_mm) < 0:
+        raise ImpossibleLayout("margins must not be negative")
+    if (
+        min(margins.top_mm, margins.right_mm, margins.bottom_mm, margins.left_mm)
+        < first_item.bleed_mm
+    ):
+        raise ImpossibleLayout("G-4.3: margin must be at least the bleed")
+
+    usable_width_mm = request.sheet_width_mm - margins.left_mm - margins.right_mm
+    usable_height_mm = request.sheet_height_mm - margins.top_mm - margins.bottom_mm
+    if usable_width_mm <= 0 or usable_height_mm <= 0:
+        raise ImpossibleLayout("margins leave no usable area")
+
+    required_gap_mm = max(constraints.gap_mm, 2 * first_item.bleed_mm)
+    if constraints.draw_crop_marks:
+        required_gap_mm += constraints.marks_space_mm
+
+    orientation = _choose_orientation(
+        first_item, usable_width_mm, usable_height_mm, required_gap_mm
+    )
+    capacity = orientation.capacity
+    gap_mm = required_gap_mm
+
+    total_items = sum(item.quantity for item in request.items)
+    sheet_count = _ceil_divide(total_items, capacity)
+
+    sheets: list[Sheet] = []
+    remaining = total_items
+    item_index = 0
+    current_item = request.items[item_index]
+    current_remaining = current_item.quantity
+    design_id = current_item.design_id
+
+    for sheet_index in range(sheet_count):
+        card_count = min(capacity, remaining)
+        placements: list[Placement] = []
+        for placement_index in range(card_count):
+            column = placement_index % orientation.columns
+            row = placement_index // orientation.columns
+            x_mm = margins.left_mm + column * (orientation.width_mm + gap_mm)
+            y_mm = margins.top_mm + row * (orientation.height_mm + gap_mm)
+            placements.append(
+                Placement(
+                    design_id=design_id,
+                    sheet_index=sheet_index,
+                    x_mm=x_mm,
+                    y_mm=y_mm,
+                    width_mm=orientation.width_mm,
+                    height_mm=orientation.height_mm,
+                    rotated=orientation.rotated,
+                )
+            )
+            current_remaining -= 1
+            if current_remaining == 0 and item_index < len(request.items) - 1:
+                item_index += 1
+                current_item = request.items[item_index]
+                current_remaining = current_item.quantity
+                design_id = current_item.design_id
+
+        sheets.append(
+            Sheet(
+                index=sheet_index,
+                placements=placements,
+                cut_lines=_build_cut_lines(
+                    placements, request.sheet_width_mm, request.sheet_height_mm
+                ),
+            )
+        )
+        remaining -= card_count
+
+    placed_area_mm2 = sum(
+        placement.width_mm * placement.height_mm
+        for sheet in sheets
+        for placement in sheet.placements
+    )
+    total_area_mm2 = sheet_count * request.sheet_width_mm * request.sheet_height_mm
+    waste_mm2 = total_area_mm2 - placed_area_mm2
+    utilization_percent = placed_area_mm2 * 100 / total_area_mm2
+
+    per_sheet_capacity = {item.design_id: capacity for item in request.items}
+
+    result = ImpositionResult(
+        sheets=sheets,
+        sheet_count=sheet_count,
+        per_sheet_capacity=per_sheet_capacity,
+        utilization_percent=utilization_percent,
+        waste_mm2=waste_mm2,
+        algorithm_version="grid-v2",
+        warnings=[],
+    )
+    _verify_grid_v2_result(
+        request, first_item, margins, required_gap_mm, orientation, result
+    )
+    return result
+
+
+def _verify_grid_v2_result(
+    request: ImpositionRequest,
+    item: Item,
+    margins: Margins,
+    required_gap_mm: int,
+    orientation: _Orientation,
+    result: ImpositionResult,
+) -> None:
+    if result.sheet_count != len(result.sheets):
+        raise ImpossibleLayout("sheet_count does not match sheets")
+    if min(margins.top_mm, margins.right_mm, margins.bottom_mm, margins.left_mm) < item.bleed_mm:
+        raise ImpossibleLayout("G-4.3: margin is smaller than bleed")
+    placed_count = 0
+    valid_design_ids = {i.design_id for i in request.items}
+    for expected_index, sheet in enumerate(result.sheets):
+        if sheet.index != expected_index:
+            raise ImpossibleLayout("sheet indices are not sequential")
+        placed_count += _verify_sheet_multi_design(
+            sheet, request, margins, required_gap_mm, orientation, valid_design_ids
+        )
+    if placed_count != sum(i.quantity for i in request.items):
+        raise ImpossibleLayout("G-5.6: not every item was placed")
+
+
+def _verify_sheet_multi_design(
+    sheet: Sheet,
+    request: ImpositionRequest,
+    margins: Margins,
+    required_gap_mm: int,
+    orientation: _Orientation,
+    valid_design_ids: set[int],
+) -> int:
+    if sheet.index < 0:
+        raise ImpossibleLayout("sheet index is invalid")
+    if not sheet.placements:
+        raise ImpossibleLayout("sheet has no placements")
+
+    vertical_lines = {
+        line.position_mm
+        for line in sheet.cut_lines
+        if line.orientation == "v" and line.from_mm == 0 and line.to_mm == request.sheet_height_mm
+    }
+    horizontal_lines = {
+        line.position_mm
+        for line in sheet.cut_lines
+        if line.orientation == "h" and line.from_mm == 0 and line.to_mm == request.sheet_width_mm
+    }
+    for line in sheet.cut_lines:
+        if line.orientation == "h":
+            valid = line.from_mm == 0 and line.to_mm == request.sheet_width_mm
+        elif line.orientation == "v":
+            valid = line.from_mm == 0 and line.to_mm == request.sheet_height_mm
+        else:
+            valid = False
+        if not valid:
+            raise ImpossibleLayout("G-4.5: cut line does not span the sheet")
+
+    for placement in sheet.placements:
+        if placement.sheet_index != sheet.index:
+            raise ImpossibleLayout("placement identifiers do not match the sheet")
+        if placement.design_id not in valid_design_ids:
+            raise ImpossibleLayout("placement design_id is not one of the request items")
+        if placement.rotated and not orientation.rotated:
+            raise ImpossibleLayout("G-4.4: rotation is not allowed for this card")
+        if (
+            placement.width_mm != orientation.width_mm
+            or placement.height_mm != orientation.height_mm
+        ):
+            raise ImpossibleLayout("placement dimensions do not match the chosen orientation")
+        if (
+            placement.x_mm < margins.left_mm
+            or placement.y_mm < margins.top_mm
+            or placement.x_mm + placement.width_mm > request.sheet_width_mm - margins.right_mm
+            or placement.y_mm + placement.height_mm > request.sheet_height_mm - margins.bottom_mm
+        ):
+            raise ImpossibleLayout("G-4.1: card is outside the usable area")
+        if (
+            placement.x_mm not in vertical_lines
+            or placement.x_mm + placement.width_mm not in vertical_lines
+            or placement.y_mm not in horizontal_lines
+            or placement.y_mm + placement.height_mm not in horizontal_lines
+        ):
+            raise ImpossibleLayout("G-8: card edge does not lie on a full-sheet cut line")
+
+    for first_index, first in enumerate(sheet.placements):
+        for second in sheet.placements[first_index + 1 :]:
+            if not _separated_enough(first, second, required_gap_mm):
+                raise ImpossibleLayout("G-4.2: cards overlap or violate the gap")
+    return len(sheet.placements)

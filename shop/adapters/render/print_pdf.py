@@ -23,6 +23,28 @@ def _mm_to_pt(length_mm: float) -> float:
     return length_mm * _POINTS_PER_INCH / _MM_PER_INCH
 
 
+def _fit_rect(
+    image_width_px: int,
+    image_height_px: int,
+    card_width_mm: float,
+    card_height_mm: float,
+    x_mm: float,
+    y_mm: float,
+) -> fitz.Rect:
+    """Return a rect that fits the image inside the card maintaining aspect ratio."""
+    scale = min(card_width_mm / image_width_px, card_height_mm / image_height_px)
+    fitted_w = image_width_px * scale
+    fitted_h = image_height_px * scale
+    offset_x = (card_width_mm - fitted_w) / 2
+    offset_y = (card_height_mm - fitted_h) / 2
+    return fitz.Rect(
+        _mm_to_pt(x_mm + offset_x),
+        _mm_to_pt(y_mm + offset_y),
+        _mm_to_pt(x_mm + offset_x + fitted_w),
+        _mm_to_pt(y_mm + offset_y + fitted_h),
+    )
+
+
 def _draw_calibration_bar(page: Any) -> None:
     y_mm = 3
     start_x_mm = 12
@@ -58,7 +80,12 @@ def _draw_calibration_bar(page: Any) -> None:
     )
 
 
-def _design_file_for(design_id: int) -> str:
+def _design_file_for(
+    design_id: int,
+    design_paths: dict[int, str] | None = None,
+) -> str:
+    if design_paths is not None and design_id in design_paths:
+        return design_paths[design_id]
     design = Design.objects.filter(pk=design_id).first()
     if design is None:
         raise FileNotFoundError(f"design {design_id} not found")
@@ -71,12 +98,17 @@ def _draw_placement(
     design_path: str,
     source_docs: dict[int, Any],
     design_id: int,
+    fit_mode: str = "crop",
 ) -> None:
+    card_width_mm = placement.width_mm
+    card_height_mm = placement.height_mm
+    x_mm = placement.x_mm
+    y_mm = placement.y_mm
     rect = fitz.Rect(
-        _mm_to_pt(placement.x_mm),
-        _mm_to_pt(placement.y_mm),
-        _mm_to_pt(placement.x_mm + placement.width_mm),
-        _mm_to_pt(placement.y_mm + placement.height_mm),
+        _mm_to_pt(x_mm),
+        _mm_to_pt(y_mm),
+        _mm_to_pt(x_mm + card_width_mm),
+        _mm_to_pt(y_mm + card_height_mm),
     )
     if Path(design_path).suffix.lower() == ".pdf":
         source_doc = source_docs.get(design_id)
@@ -85,7 +117,23 @@ def _draw_placement(
             source_docs[design_id] = source_doc
         page.show_pdf_page(rect, source_doc, 0, rotate=90 if placement.rotated else 0)
     else:
-        page.insert_image(rect, filename=design_path, rotate=90 if placement.rotated else 0)
+        if fit_mode == "fit":
+            pixmap = fitz.Pixmap(design_path)
+            image_rect = _fit_rect(
+                int(pixmap.width),
+                int(pixmap.height),
+                card_width_mm,
+                card_height_mm,
+                x_mm,
+                y_mm,
+            )
+            page.insert_image(
+                image_rect,
+                filename=design_path,
+                rotate=90 if placement.rotated else 0,
+            )
+        else:
+            page.insert_image(rect, filename=design_path, rotate=90 if placement.rotated else 0)
 
 
 def render_print_file(
@@ -93,6 +141,8 @@ def render_print_file(
     out_path: str | Path,
     sheet_width_mm: int,
     sheet_height_mm: int,
+    fit_mode: str = "crop",
+    design_paths: dict[int, str] | None = None,
 ) -> Path:
     """Render one page per sheet at the explicit sheet size, byte-identically for the same run."""
     if sheet_width_mm <= 0 or sheet_height_mm <= 0:
@@ -108,8 +158,15 @@ def render_print_file(
             if page_index == 0:
                 _draw_calibration_bar(page)
             for placement in sheet.placements:
-                design_path = _design_file_for(placement.design_id)
-                _draw_placement(page, placement, design_path, source_docs, placement.design_id)
+                design_path = _design_file_for(placement.design_id, design_paths)
+                _draw_placement(
+                    page,
+                    placement,
+                    design_path,
+                    source_docs,
+                    placement.design_id,
+                    fit_mode=fit_mode,
+                )
         doc.set_metadata(
             {
                 "title": "Printly imposition",
@@ -239,7 +296,14 @@ def render_print_file_from_payload(
     out_path: str | Path,
     sheet_width_mm: int,
     sheet_height_mm: int,
+    fit_mode: str = "crop",
+    design_paths: dict[int, str] | None = None,
 ) -> Path:
     return render_print_file(
-        imposition_result_from_payload(payload), out_path, sheet_width_mm, sheet_height_mm
+        imposition_result_from_payload(payload),
+        out_path,
+        sheet_width_mm,
+        sheet_height_mm,
+        fit_mode=fit_mode,
+        design_paths=design_paths,
     )

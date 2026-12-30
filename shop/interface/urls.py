@@ -60,4 +60,9 @@ urlpatterns: list[URLPattern] = [
         name="mark_delivered",
     ),
     path("orders/<int:order_id>/invoice.pdf", views.invoice_pdf, name="invoice"),
+    path("board/", views.board, name="board"),
+    path("services/single/", views.service_single, name="service_single"),
+    path("services/multi/", views.service_multi, name="service_multi"),
+    path("services/confirm/", views.service_confirm, name="service_confirm"),
+    path("services/print/<path:path>/", views.service_print_file, name="service_print_file"),
 ]

@@ -11,6 +11,7 @@ import base64
 import mimetypes
 from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -31,6 +32,7 @@ from shop.adapters.db.models import (
     PaperType,
     Payment,
     PriceRule,
+    ServiceRun,
     SheetSize,
     ShopSettings,
     Template,
@@ -54,6 +56,7 @@ from shop.adapters.render.print_pdf import (
 from shop.domain.imposition import (
     Constraints,
     ImpositionRequest,
+    ImpositionResult,
     ImpossibleLayout,
     Item,
     Margins,
@@ -101,6 +104,11 @@ def get_customer(customer_id: int) -> Customer | None:
 def get_order(order_id: int) -> Order | None:
     order: Order | None = Order.objects.filter(pk=order_id).first()
     return order
+
+
+def get_recent_orders(limit: int = 10) -> list[Order]:
+    rows: list[Order] = list(Order.objects.order_by("-created_at", "-pk")[:limit])
+    return rows
 
 
 def order_factory(
@@ -505,3 +513,116 @@ def send_file_to_default_printer(file_path: str) -> bool:
     except (FileNotFoundError, PrinterUnavailable):
         return False
     return True
+
+
+# --- Services ----------------------------------------------------------------
+
+_SERVICE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
+def save_service_image(uploaded_file: Any) -> str:
+    """Store an uploaded service image under shop files and return its path."""
+    upload_dir = shop_files_dir() / "service_images"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    out_path = upload_dir / uploaded_file.name
+    with out_path.open("wb") as destination:
+        for chunk in uploaded_file.chunks():
+            destination.write(chunk)
+    return str(out_path)
+
+
+def create_service_run(
+    *,
+    user: str,
+    service_type: str,
+    image_count: int,
+    width_cm: int,
+    height_cm: int,
+    fit_mode: str,
+    sheet_count: int,
+    paper_type: PaperType,
+    total_piasters: int,
+    deposit_piasters: int,
+    file_path: str,
+) -> ServiceRun:
+    return cast(
+        ServiceRun,
+        ServiceRun.objects.create(
+            user=user,
+            service_type=service_type,
+            image_count=image_count,
+            width_cm=width_cm,
+            height_cm=height_cm,
+            fit_mode=fit_mode,
+            sheet_count=sheet_count,
+            paper_type=paper_type,
+            total_piasters=total_piasters,
+            deposit_piasters=deposit_piasters,
+            file_path=file_path,
+        ),
+    )
+
+
+def service_runs() -> list[ServiceRun]:
+    rows: list[ServiceRun] = list(ServiceRun.objects.all().order_by("-created_at"))
+    return rows
+
+
+def compute_service_imposition(
+    width_mm: int,
+    height_mm: int,
+    quantity: int,
+    sheet_width_mm: int,
+    sheet_height_mm: int,
+    margins: dict[str, int],
+    gap_mm: int,
+) -> ImpositionResult:
+    """Run grid-v2 imposition for a service job with copies of one image size."""
+    request = ImpositionRequest(
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+        items=[
+            Item(
+                design_id=1,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=quantity,
+            )
+        ],
+        constraints=Constraints(
+            margins_mm=Margins(
+                top_mm=int(margins.get("top_mm", 6)),
+                right_mm=int(margins.get("right_mm", 6)),
+                bottom_mm=int(margins.get("bottom_mm", 6)),
+                left_mm=int(margins.get("left_mm", 6)),
+            ),
+            gap_mm=int(gap_mm),
+        ),
+        algorithm_version="grid-v2",
+    )
+    return impose(request)
+
+
+def price_service_job(
+    sheet_count: int,
+    paper_price_piasters: int,
+    rule: PriceRule,
+) -> tuple[int, int]:
+    """Price a service job using the existing pricing engine.
+
+    Returns (total_piasters, deposit_piasters). No design fee for services.
+    """
+    from shop.domain.pricing import price_order
+
+    quote = price_order(
+        _ServiceFacts(design_fee_piasters=0),
+        rule,
+        paper_price_piasters,
+        sheet_count,
+    )
+    return quote.total_piasters, quote.deposit_piasters
+
+
+@dataclass(frozen=True)
+class _ServiceFacts:
+    design_fee_piasters: int
