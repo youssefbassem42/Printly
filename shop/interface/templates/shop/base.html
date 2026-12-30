@@ -162,10 +162,12 @@
   <div class="demo-banner" role="status">{{ shop_demo_banner_text }}</div>
   {% endif %}
   <header>
+    {% if order_id %}
     <div class="order-meta">
       <span>رقم الطلب: {{ order_number }}</span>
       <span>العميل: {{ customer_name }}</span>
     </div>
+    {% endif %}
     <div style="display: flex; align-items: center; gap: 12px;">
       {% if step %}<span class="step-badge">الخطوة {{ step }} من 9</span>{% endif %}
       {% if request.user.is_authenticated %}

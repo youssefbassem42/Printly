@@ -429,6 +429,10 @@ def _impose_grid_v2(request: ImpositionRequest) -> ImpositionResult:
     if not request.items:
         raise ImpossibleLayout("grid-v2 requires at least one item")
 
+    for item in request.items:
+        if item.quantity <= 0:
+            raise ImpossibleLayout(f"G-5.1: item {item.design_id} quantity must be positive")
+
     first_item = request.items[0]
     for item in request.items[1:]:
         if item.width_mm != first_item.width_mm or item.height_mm != first_item.height_mm:

@@ -985,6 +985,37 @@ def invoice_pdf(request: HttpRequest, order_id: int) -> HttpResponse:
     return response
 
 
+_ARABIC_MONTHS = (
+    "يناير",
+    "فبراير",
+    "مارس",
+    "أبريل",
+    "مايو",
+    "يونيو",
+    "يوليو",
+    "أغسطس",
+    "سبتمبر",
+    "أكتوبر",
+    "نوفمبر",
+    "ديسمبر",
+)
+
+
+def _format_arabic_datetime(value) -> str:
+    """Format a datetime as 30 ديسمبر 2026، 12:28 م."""
+    from django.utils import timezone
+
+    if value is None:
+        return ""
+    local = timezone.localtime(value)
+    month = _ARABIC_MONTHS[local.month - 1]
+    hour = local.hour % 12
+    if hour == 0:
+        hour = 12
+    period = "ص" if local.hour < 12 else "م"
+    return f"{local.day} {month} {local.year}، {hour}:{local.minute:02d} {period}"
+
+
 # --- Services -----------------------------------------------------------------
 
 _SERVICE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
@@ -994,12 +1025,15 @@ _SERVICE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 def board(request: HttpRequest) -> HttpResponse:
     """Dashboard board: orders and service runs side by side, with service links."""
     orders = composition.get_recent_orders()
+    for order in orders:
+        order.created_at_ar = _format_arabic_datetime(order.created_at)
     runs = composition.service_runs()
     formatted_runs = []
     for run in runs:
         formatted_runs.append(
             {
                 "run": run,
+                "created_at_ar": _format_arabic_datetime(run.created_at),
                 "total_piasters_display": format_piasters(int(run.total_piasters)) + " جنيه",
                 "deposit_piasters_display": format_piasters(int(run.deposit_piasters)) + " جنيه",
             }
@@ -1121,6 +1155,30 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         if service_type == "single_image"
         else len(saved_paths)
     )
+    image_count = len(saved_paths)
+    if image_count > 300:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request, service_type, "عدد الصور كثير جداً. الحد الأقصى 300 صورة."
+        )
+    if copies > 5000:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request, service_type, "عدد النسخ كثير جداً. الحد الأقصى 5000 نسخة."
+        )
+    if result.sheet_count > 500:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request,
+            service_type,
+            "عدد الأوراق كثير جداً. الحد الأقصى 500 ورقة.",
+        )
 
     paper_type_id = int(request.POST.get("paper_type_id", "0"))
     paper_record = composition.get_active_paper_type(paper_type_id)

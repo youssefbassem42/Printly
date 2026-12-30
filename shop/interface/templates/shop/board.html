@@ -23,7 +23,7 @@
         <td>{{ order.pk }}</td>
         <td>{{ order.customer.name }}</td>
         <td>{{ order.status }}</td>
-        <td>{{ order.created_at }}</td>
+        <td>{{ order.created_at_ar }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -51,7 +51,7 @@
         <td>{{ run.run.sheet_count }}</td>
         <td>{{ run.total_piasters_display }}</td>
         <td>{{ run.run.user }}</td>
-        <td>{{ run.run.created_at }}</td>
+        <td>{{ run.created_at_ar }}</td>
       </tr>
       {% endfor %}
     </tbody>
