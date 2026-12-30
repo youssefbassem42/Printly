@@ -1,0 +1,19 @@
+{% extends "shop/base.html" %}
+{% block title %}اختر القالب{% endblock %}
+{% block content %}
+<h1>اختر قالب التصميم</h1>
+<p>نوع الكارت: {{ card_type }}</p>
+{% if templates %}
+<form method="post" action="{% url 'shop:select_template' %}">
+  {% csrf_token %}
+  <div class="choice-grid">
+    {% for t in templates %}
+    <button class="choice-button" type="submit" name="template_id" value="{{ t.id }}">{{ t.name }}</button>
+    {% endfor %}
+  </div>
+</form>
+{% else %}
+<p class="error">لا توجد قوالب نشطة لهذا النوع من الكارت.</p>
+<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+{% endif %}
+{% endblock %}

@@ -131,6 +131,7 @@ def order_factory(
     *,
     customer: object,
     card_type: str,
+    religion: str = "",
     quantity_cards: int,
     paper_type: object,
     status: str,
@@ -141,6 +142,7 @@ def order_factory(
         Order.objects.create(
             customer=customer,
             card_type=card_type,
+            religion=religion,
             quantity_cards=quantity_cards,
             paper_type=paper_type,
             status=status,
@@ -337,6 +339,54 @@ def active_template_for_card_type(card_type: str) -> Template | None:
         .first()
     )
     return template
+
+
+def active_templates_for_card_type(card_type: str) -> list[Template]:
+    templates: list[Template] = list(
+        Template.objects.filter(card_type=card_type, is_active=True).order_by("name")
+    )
+    return templates
+
+
+def template_fields_for_template(template: Template) -> list[dict[str, object]]:
+    """Return the field definitions for a template, as dicts.
+
+    Falls back to the fixed card-data fields when the template has no fields.
+    """
+    fields = list(template.fields.all())
+    if fields:
+        return [
+            {
+                "name": f.name,
+                "label": f.label,
+                "field_type": f.field_type,
+                "required": f.required,
+                "position_x_mm": f.position_x_mm,
+                "position_y_mm": f.position_y_mm,
+                "font_size_pt": f.font_size_pt,
+                "alignment": f.alignment,
+                "phrase_text": f.phrase_text,
+                "religion_value": f.religion_value,
+            }
+            for f in fields
+        ]
+    from shop.interface.card_fields import card_fields_for_card_type
+
+    return [
+        {
+            "name": field.name,
+            "label": field.label,
+            "field_type": "text",
+            "required": True,
+            "position_x_mm": None,
+            "position_y_mm": None,
+            "font_size_pt": 18,
+            "alignment": "right",
+            "phrase_text": "",
+            "religion_value": "",
+        }
+        for field in card_fields_for_card_type(str(template.card_type))
+    ]
 
 
 def price_rule_for_settings(shop_settings: ShopSettings) -> PriceRule | None:

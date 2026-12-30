@@ -97,6 +97,35 @@ class Template(BaseModel):
     is_active = models.BooleanField(default=True)
 
 
+class TemplateField(BaseModel):
+    class FieldType(models.TextChoices):
+        TEXT = "text", "نص"
+        DATE = "date", "تاريخ"
+        PHONE = "phone", "هاتف"
+
+    class Alignment(models.TextChoices):
+        RIGHT = "right", "يمين"
+        CENTER = "center", "وسط"
+        LEFT = "left", "يسار"
+
+    template = models.ForeignKey(
+        Template, on_delete=models.CASCADE, related_name="fields"
+    )
+    name = models.CharField(max_length=64)
+    label = models.CharField(max_length=120)
+    field_type = models.CharField(max_length=16, choices=FieldType.choices, default=FieldType.TEXT)
+    required = models.BooleanField(default=True)
+    position_x_mm = models.PositiveIntegerField(null=True, blank=True)
+    position_y_mm = models.PositiveIntegerField(null=True, blank=True)
+    font_size_pt = models.PositiveIntegerField(default=18)
+    alignment = models.CharField(max_length=16, choices=Alignment.choices, default=Alignment.RIGHT)
+    phrase_text = models.CharField(max_length=255, blank=True, default="")
+    religion_value = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta:
+        ordering = ("pk",)
+
+
 class Design(BaseModel):
     order = models.ForeignKey("Order", on_delete=models.CASCADE, related_name="designs")
     template = models.ForeignKey(
@@ -122,6 +151,7 @@ class Order(BaseModel):
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="orders")
     card_type = models.CharField(max_length=32, choices=CardType.choices)
+    religion = models.CharField(max_length=32, blank=True, default="")
     quantity_cards = models.PositiveIntegerField()
     paper_type = models.ForeignKey(PaperType, on_delete=models.PROTECT, related_name="orders")
     status = models.CharField(max_length=32, choices=Status.choices, default=Status.DRAFT)

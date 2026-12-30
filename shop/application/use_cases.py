@@ -109,6 +109,8 @@ class StatusEventRecord(Protocol):
 class OrderRecord(Protocol):
     pk: int
     status: str
+    card_type: str
+    religion: str
     quantity_cards: int
     design_fee_piasters: int
     reprint_count: int
@@ -354,6 +356,7 @@ def create_order(
     *,
     customer: object,
     card_type: str,
+    religion: str = "",
     quantity_cards: int,
     paper_type: object,
     deposit_percent_override: int | None = None,
@@ -365,6 +368,7 @@ def create_order(
     return factory(
         customer=customer,
         card_type=card_type,
+        religion=religion,
         quantity_cards=quantity_cards,
         paper_type=paper_type,
         status=OrderStatus.DRAFT.value,
@@ -378,6 +382,7 @@ class OrderFactory(Protocol):
         *,
         customer: object,
         card_type: str,
+        religion: str = "",
         quantity_cards: int,
         paper_type: object,
         status: str,

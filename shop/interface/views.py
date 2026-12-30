@@ -215,7 +215,7 @@ def customer(request: HttpRequest) -> HttpResponse:
         return redirect("shop:new_order")
 
     if request.method == "POST":
-        fields = _post_fields(request, frozenset({"name", "phone"}))
+        fields = _post_fields(request, frozenset({"name", "phone", "religion"}))
         if fields is None:
             return _invalid_request()
         try:
@@ -229,8 +229,16 @@ def customer(request: HttpRequest) -> HttpResponse:
         draft["customer_id"] = int(customer_record.pk)
         draft["customer_name"] = str(customer_record.name)
         draft["customer_phone"] = str(customer_record.phone)
+        draft["religion"] = str(fields.get("religion", "")).strip()
         _save_draft(request, draft)
-        return redirect("shop:card_data")
+        templates = composition.active_templates_for_card_type(str(draft.get("card_type", "")))
+        if len(templates) == 0:
+            return redirect("shop:card_data")
+        if len(templates) == 1:
+            draft["template_id"] = int(templates[0].pk)
+            _save_draft(request, draft)
+            return redirect("shop:card_data")
+        return redirect("shop:select_template")
 
     context = _screen_context(
         step=2,
@@ -239,45 +247,147 @@ def customer(request: HttpRequest) -> HttpResponse:
     )
     context["name_value"] = str(draft.get("customer_name", ""))
     context["phone_value"] = str(draft.get("customer_phone", ""))
+    context["religion_value"] = str(draft.get("religion", ""))
     return render(request, "shop/customer.html", context)
 
 
 @_login_required
-def card_data(request: HttpRequest) -> HttpResponse:
-    if django_settings.DESIGN_UPLOAD_ENABLED:
-        return redirect("shop:design_upload")
+def select_template(request: HttpRequest) -> HttpResponse:
+    """Pick the design template the customer chose, for the selected card type."""
     draft = _session_draft(request)
     if not draft.get("card_type") or _draft_customer_id(draft) is None:
         return redirect("shop:new_order")
 
     card_type = str(draft.get("card_type", ""))
-    field_names = card_field_names_for_card_type(card_type)
+    templates = composition.active_templates_for_card_type(card_type)
+
+    if not templates:
+        # No templates for this card type: skip straight to card data
+        # (uses the fixed fallback fields).
+        return redirect("shop:card_data")
+
+    if len(templates) == 1:
+        # Only one template: select it automatically and go to card data.
+        draft["template_id"] = int(templates[0].pk)
+        _save_draft(request, draft)
+        return redirect("shop:card_data")
+
     if request.method == "POST":
-        fields = _post_fields(request, frozenset(field_names))
+        fields = _post_fields(request, frozenset({"template_id"}))
         if fields is None:
             return _invalid_request()
+        template_id = fields.get("template_id", "").strip()
         try:
-            cleaned = use_cases.validate_card_data(fields, field_names)
-        except _DOMAIN_ERRORS:
+            template_id = int(template_id)
+        except (ValueError, TypeError):
             return _invalid_operation()
-        draft["card_data"] = cleaned
+        template = None
+        for t in templates:
+            if t.pk == template_id:
+                template = t
+                break
+        if template is None:
+            return _invalid_operation()
+        draft["template_id"] = int(template.pk)
         _save_draft(request, draft)
-        return redirect("shop:confirm")
+        return redirect("shop:card_data")
 
-    saved = _draft_card_data(draft)
     context = _screen_context(
         step=3,
         customer_name=str(draft.get("customer_name", "")),
         back_url=reverse("shop:customer"),
     )
+    context["templates"] = [
+        {"id": int(t.pk), "name": str(t.name)} for t in templates
+    ]
+    context["card_type"] = card_type
+    return render(request, "shop/select_template.html", context)
+
+
+@_login_required
+def card_data(request: HttpRequest) -> HttpResponse:
+    draft = _session_draft(request)
+    if not draft.get("card_type") or _draft_customer_id(draft) is None:
+        return redirect("shop:new_order")
+
+    card_type = str(draft.get("card_type", ""))
+    religion = str(draft.get("religion", ""))
+
+    if not django_settings.DESIGN_UPLOAD_ENABLED:
+        templates = composition.active_templates_for_card_type(card_type)
+        template_id = draft.get("template_id")
+        if templates and not template_id:
+            return redirect("shop:select_template")
+        try:
+            template_id = int(template_id) if template_id else None
+        except (ValueError, TypeError):
+            template_id = None
+        template = None
+        if template_id is not None:
+            for t in templates:
+                if t.pk == template_id:
+                    template = t
+                    break
+        if templates and template is None:
+            return redirect("shop:select_template")
+        if template is not None:
+            fields = composition.template_fields_for_template(template)
+        else:
+            # Design-upload demo: fixed fields, no template.
+            template = None
+            fields = [
+                {
+                    "name": field.name,
+                    "label": field.label,
+                    "field_type": "text",
+                    "required": True,
+                    "position_x_mm": None,
+                    "position_y_mm": None,
+                    "font_size_pt": 18,
+                    "alignment": "right",
+                    "phrase_text": "",
+                    "religion_value": "",
+                }
+                for field in card_fields_for_card_type(card_type)
+            ]
+
+    # Filter out fields gated behind a different religion.
+    visible_fields = [
+        f for f in fields
+        if not f["religion_value"] or f["religion_value"] == religion
+    ]
+    field_names = frozenset(f["name"] for f in visible_fields)
+
+    if request.method == "POST":
+        fields = _post_fields(request, field_names)
+        if fields is None:
+            return _invalid_request()
+        try:
+            cleaned = use_cases.validate_card_data(fields, tuple(field_names))
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        draft["card_data"] = cleaned
+        draft["religion"] = religion
+        _save_draft(request, draft)
+        return redirect("shop:confirm")
+
+    saved = _draft_card_data(draft)
+    context = _screen_context(
+        step=4,
+        customer_name=str(draft.get("customer_name", "")),
+        back_url=reverse("shop:select_template"),
+    )
     context["fields"] = [
         {
-            "name": field.name,
-            "label": field.label,
-            "value": saved.get(field.name, ""),
+            "name": f["name"],
+            "label": f["label"],
+            "field_type": f["field_type"],
+            "required": f["required"],
+            "value": saved.get(f["name"], ""),
         }
-        for field in card_fields_for_card_type(card_type)
+        for f in visible_fields
     ]
+    context["design_upload"] = django_settings.DESIGN_UPLOAD_ENABLED
     return render(request, "shop/card_data.html", context)
 
 
@@ -401,7 +511,7 @@ def confirm(request: HttpRequest) -> HttpResponse:
             return redirect("shop:quantity_paper")
 
         context = _screen_context(
-            step=4,
+            step=5,
             customer_name=str(draft.get("customer_name", "")),
             back_url=reverse("shop:design_upload"),
         )
@@ -432,7 +542,7 @@ def confirm(request: HttpRequest) -> HttpResponse:
         return redirect("shop:quantity_paper")
 
     context = _screen_context(
-        step=4,
+        step=5,
         customer_name=str(draft.get("customer_name", "")),
         back_url=reverse("shop:card_data"),
     )
@@ -486,6 +596,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
                 composition.order_factory,
                 customer=customer_record,
                 card_type=card_type,
+                religion=str(draft.get("religion", "")),
                 quantity_cards=quantity_cards,
                 paper_type=paper_record,
                 deposit_percent_override=deposit_percent_override,
@@ -554,7 +665,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         return redirect("shop:price", order_id=order.pk)
 
     context = _screen_context(
-        step=5,
+        step=6,
         order_id=_draft_order_id(draft),
         customer_name=str(draft.get("customer_name", "")),
         back_url=reverse("shop:confirm"),
@@ -595,7 +706,7 @@ def price(request: HttpRequest, order_id: int) -> HttpResponse:
         return _invalid_operation()
     deposit_piasters = int(order.deposit_required_piasters or 0)
     context = _screen_context(
-        step=6,
+        step=7,
         order_id=int(order.pk),
         customer_name=_order_customer_name(order),
         back_url=reverse("shop:quantity_paper"),
@@ -676,7 +787,7 @@ def _preview_screen_context(
     except _DOMAIN_ERRORS:
         return None
     context = _screen_context(
-        step=7,
+        step=8,
         order_id=int(order.pk),
         customer_name=_order_customer_name(order),
         back_url=reverse("shop:price", args=[order.pk]),
@@ -832,7 +943,7 @@ def _render_print_screen(
         except _DOMAIN_ERRORS:
             print_warning = ""
     context = _screen_context(
-        step=8,
+        step=9,
         order_id=int(order.pk),
         customer_name=_order_customer_name(order),
         back_url=reverse("shop:preview", args=[order.pk]),
@@ -939,7 +1050,7 @@ def ready(request: HttpRequest, order_id: int) -> HttpResponse:
     if total_piasters is None:
         return _invalid_operation()
     context = _screen_context(
-        step=9,
+        step=10,
         order_id=int(order.pk),
         customer_name=_order_customer_name(order),
         back_url=reverse("shop:print_screen", args=[order.pk]),

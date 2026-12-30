@@ -15,6 +15,7 @@ urlpatterns: list[URLPattern] = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("", views.new_order, name="new_order"),
     path("orders/new/customer/", views.customer, name="customer"),
+    path("orders/new/template/", views.select_template, name="select_template"),
     path("orders/new/card-data/", views.card_data, name="card_data"),
     path("orders/new/design-upload/", views.upload_design, name="design_upload"),
     path("orders/new/confirm/", views.confirm, name="confirm"),

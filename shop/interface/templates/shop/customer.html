@@ -8,6 +8,12 @@
   <input id="id_name" type="text" name="name" value="{{ name_value }}" required>
   <label for="id_phone">رقم الهاتف</label>
   <input id="id_phone" type="text" name="phone" value="{{ phone_value }}" required>
+  <label for="id_religion">الدين (لأفراح وجنائز فقط)</label>
+  <select id="id_religion" name="religion">
+    <option value="">— اختر —</option>
+    <option value="muslim" {% if religion_value == "muslim" %}selected{% endif %}>مسلم</option>
+    <option value="christian" {% if religion_value == "christian" %}selected{% endif %}>مسيحي</option>
+  </select>
   <button class="primary" type="submit">التالي</button>
 </form>
 {% endblock %}

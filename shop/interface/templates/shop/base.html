@@ -169,7 +169,7 @@
     </div>
     {% endif %}
     <div style="display: flex; align-items: center; gap: 12px;">
-      {% if step %}<span class="step-badge">الخطوة {{ step }} من 9</span>{% endif %}
+      {% if step %}<span class="step-badge">الخطوة {{ step }} من 10</span>{% endif %}
       {% if request.user.is_authenticated %}
       <a class="link-button" href="{% url 'shop:board' %}">اللوحة</a>
       <form class="logout-form" method="post" action="{% url 'shop:logout' %}">

@@ -16,6 +16,7 @@ from shop.adapters.db.models import (
     SheetSize,
     ShopSettings,
     Template,
+    TemplateField,
 )
 from shop.adapters.render.design_pdf import render_design_file
 
@@ -139,7 +140,7 @@ def _seed_template() -> Template:
         .first(),
     )
     if template is None:
-        return cast(
+        template = cast(
             Template,
             Template.objects.create(
                 card_type=str(CardType.VISITING_CARD),
@@ -151,6 +152,40 @@ def _seed_template() -> Template:
     template.design_file = str(design_path)
     template.is_active = True
     template.save(update_fields=["design_file", "is_active", "updated_at"])
+
+    # Seed default fields for the visiting-card template.
+    default_fields = [
+        ("name", "الاسم", "text", True, None, None, 18, "right", "", ""),
+        ("date", "التاريخ", "date", True, None, None, 18, "right", "", ""),
+        ("phone", "الهاتف", "phone", True, None, None, 18, "right", "", ""),
+    ]
+    for (
+        fname,
+        label,
+        ftype,
+        required,
+        px,
+        py,
+        fsize,
+        align,
+        phrase,
+        religion,
+    ) in default_fields:
+        TemplateField.objects.update_or_create(
+            template=template,
+            name=fname,
+            defaults={
+                "label": label,
+                "field_type": ftype,
+                "required": required,
+                "position_x_mm": px,
+                "position_y_mm": py,
+                "font_size_pt": fsize,
+                "alignment": align,
+                "phrase_text": phrase,
+                "religion_value": religion,
+            },
+        )
     return template
 
 

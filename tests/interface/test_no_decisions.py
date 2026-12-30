@@ -47,7 +47,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:new_order"))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 1 من 9" in html
+    assert "الخطوة 1 من 10" in html
     assert len([line for line in html.splitlines() if '<button class="choice-button"' in line]) == 7
 
     _post_documented(
@@ -59,7 +59,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:customer"))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 2 من 9" in html
+    assert "الخطوة 2 من 10" in html
     assert "رجوع" in html
     customers_before = Customer.objects.count()
     _assert_rejects_unknown(
@@ -77,7 +77,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:card_data"))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 3 من 9" in html
+    assert "الخطوة 4 من 10" in html
     assert "رجوع" in html
     _post_documented(
         operator_client,
@@ -88,14 +88,14 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:confirm"))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 4 من 9" in html
+    assert "الخطوة 5 من 10" in html
     assert "العميل قرأ ووافق" in html
     _post_documented(operator_client, reverse("shop:confirm"), {})
 
     response = operator_client.get(reverse("shop:quantity_paper"))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 5 من 9" in html
+    assert "الخطوة 6 من 10" in html
     assert "65.00" not in html
     orders_before = Order.objects.count()
     _assert_rejects_unknown(
@@ -116,7 +116,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:price", args=[order.pk]))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 6 من 9" in html
+    assert "الخطوة 7 من 10" in html
     assert f"رقم الطلب: {order.pk}" in html
     assert "Test Customer" in html
     payments_before = Payment.objects.count()
@@ -148,7 +148,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:preview", args=[order.pk]))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 7 من 9" in html
+    assert "الخطوة 8 من 10" in html
     assert "العميل وافق" in html
     assert "تعديل" in html
 
@@ -181,7 +181,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:print_screen", args=[order.pk]))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 8 من 9" in html
+    assert "الخطوة 9 من 10" in html
     assert "تمت الطباعة" in html
     response = operator_client.get(reverse("shop:print_file", args=[order.pk]))
     assert response.status_code == 200
@@ -205,7 +205,7 @@ def test_every_flow_url_renders_and_each_post_rejects_unknown_fields(
     response = operator_client.get(reverse("shop:ready", args=[order.pk]))
     assert response.status_code == 200
     html = _assert_rtl_screen(response.content)
-    assert "الخطوة 9 من 9" in html
+    assert "الخطوة 10 من 10" in html
     assert "العميل استلم" in html
     order.refresh_from_db()
     assert order.status == "ready"
