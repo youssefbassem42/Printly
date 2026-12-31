@@ -5,6 +5,9 @@
 {% if error %}
 <p class="error">{{ error }}</p>
 {% endif %}
+{% if not papers %}
+<p class="error">لا توجد أنواع ورق متاحة. يرجى التواصل مع صاحب المطبع لتفعيل أنواع الورق.</p>
+{% endif %}
 <form method="post" action="{% url 'shop:service_single' %}" enctype="multipart/form-data">
   {% csrf_token %}
   <label for="id_design_file">صورة التصميم (JPG أو PNG)</label>

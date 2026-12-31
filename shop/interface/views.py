@@ -685,7 +685,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
             return render(request, "shop/quantity_paper.html", context)
     context["locked_order"] = False
     context["quantity_value"] = 1
-    context["papers"] = [
+    papers = [
         {
             "id": int(paper.pk),
             "name": str(paper.name),
@@ -693,6 +693,9 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         }
         for paper in composition.active_paper_types()
     ]
+    if not papers:
+        context["error"] = "لا توجد أنواع ورق مفعلة. يرجى إضافة نوع ورق واحد على الأقل."
+    context["papers"] = papers
     return render(request, "shop/quantity_paper.html", context)
 
 
@@ -1190,7 +1193,7 @@ def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
     context["service_type_label"] = (
         "رص صورة واحدة" if service_type == "single_image" else "رص صور"
     )
-    context["papers"] = [
+    papers = [
         {
             "id": int(paper.pk),
             "name": str(paper.name),
@@ -1198,6 +1201,9 @@ def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
         }
         for paper in composition.active_paper_types()
     ]
+    if not papers:
+        context["error"] = "لا توجد أنواع ورق مفعلة. يرجى إضافة نوع ورق واحد على الأقل."
+    context["papers"] = papers
     template = (
         "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
     )

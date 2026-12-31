@@ -18,13 +18,13 @@ from django.test import Client, override_settings
 from django.urls import reverse
 
 from shop import composition
-from shop.adapters.db.models import PaperType, ServiceRun
+from shop.adapters.db.models import PaperType
 from shop.domain.imposition import (
     Constraints,
     ImpositionRequest,
+    ImpossibleLayout,
     Item,
     Margins,
-    ImpossibleLayout,
     impose,
 )
 
@@ -45,10 +45,14 @@ def _uploaded_file(path: Path) -> SimpleUploadedFile:
 
 
 def _walk_to_service_form(operator_client: Client, service_url: str) -> None:
-    assert operator_client.post(reverse("shop:new_order"), {"card_type": "wedding"}).status_code == 302
-    assert operator_client.post(
+    response = operator_client.post(
+        reverse("shop:new_order"), {"card_type": "wedding"}
+    )
+    assert response.status_code == 302
+    response = operator_client.post(
         reverse("shop:customer"), {"name": "Test Customer", "phone": "01000000000"}
-    ).status_code == 302
+    )
+    assert response.status_code == 302
 
 
 # --- Item 1: grid-v2 rejects zero / negative quantity -------------------------

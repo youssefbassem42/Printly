@@ -2,6 +2,12 @@
 {% block title %}الكمية والورق{% endblock %}
 {% block content %}
 <h1>الكمية والورق</h1>
+{% if error %}
+<p class="error">{{ error }}</p>
+{% endif %}
+{% if not papers %}
+<p class="error">لا توجد أنواع ورق متاحة. يرجى التواصل مع صاحب المطبع لتفعيل أنواع الورق.</p>
+{% endif %}
 {% if locked_order %}
 <div class="summary-box">
   <p>الكمية: {{ quantity_cards }} كارت</p>
