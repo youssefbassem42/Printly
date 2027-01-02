@@ -353,7 +353,7 @@ def test_grid_info_for_60_images_70x110(
     shop_data: dict[str, object],
     tmp_path: Path,
 ) -> None:
-    """60 images at 70x110 cm → 4x4=16 per sheet, 4 sheets, 12 on last."""
+    """60 images at 70x110 mm without rotation → 6x2=12 per sheet, 5 sheets, 12 on last."""
     paper = shop_data["thick_paper"]
     assert isinstance(paper, PaperType)
     img_path = _make_image(tmp_path, "grid.png")
@@ -373,10 +373,10 @@ def test_grid_info_for_60_images_70x110(
     assert response.status_code == 200
     html = response.content.decode("utf-8")
     # Sheet 480x330, service margin 4/gap 2: usable 472x322
-    # Rotated (110x70): (472+2)//(110+2)=4, (322+2)//(70+2)=4, cap=16
-    # 60 items → ceil(60/16) = 4 sheets, last sheet = 60 - 3*16 = 12
-    assert "4 × 4 = 16" in html  # noqa: RUF001
-    assert "عدد الأوراق المطلوبة" in html and "4" in html
+    # Upright (70x110): (472+2)//(70+2)=6, (322+2)//(110+2)=2, cap=12
+    # 60 items → ceil(60/12) = 5 sheets, last sheet = 60 - 4*12 = 12
+    assert "6 × 2 = 12" in html  # noqa: RUF001
+    assert "عدد الأوراق المطلوبة" in html and "5" in html
     assert "آخر ورقة بها" in html and "12" in html
 
 
@@ -507,7 +507,14 @@ def _assert_rects_inside_boxes(page, placements_sizes):
 
 
 def _render_service_fit_sheet(
-    tmp_path, width_mm, height_mm, quantity, margins, gap_mm, img_px=(864, 1152)
+    tmp_path,
+    width_mm,
+    height_mm,
+    quantity,
+    margins,
+    gap_mm,
+    img_px=(864, 1152),
+    rotation_allowed=True,
 ):
     """Build and render one fit-mode grid-v2 sheet; return (result, pdf_path, img_px)."""
     pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, img_px[0], img_px[1]), False)
@@ -517,7 +524,13 @@ def _render_service_fit_sheet(
         sheet_width_mm=480,
         sheet_height_mm=330,
         items=[
-            Item(design_id=1, width_mm=width_mm, height_mm=height_mm, quantity=quantity)
+            Item(
+                design_id=1,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=quantity,
+                rotation_allowed=rotation_allowed,
+            )
         ],
         constraints=Constraints(margins_mm=Margins(*margins), gap_mm=gap_mm),
         algorithm_version="grid-v2",
@@ -571,19 +584,19 @@ def test_60_images_70x110_service_fit(
     tmp_path: Path,
 ) -> None:
     del operator_client, shop_data
-    # Grid info: 60 images at 70x110 with service margins 4/gap 2 -> 4x4=16/sheet
+    # Grid info: 60 images at 70x110 without rotation with service margins 4/gap 2 -> 6x2=12/sheet
     grid = composition.service_grid_info(70, 110, 60, 480, 330)
-    assert grid["columns"] == 4
-    assert grid["rows"] == 4
-    assert grid["capacity_per_sheet"] == 16
-    assert grid["sheets_needed"] == 4
+    assert grid["columns"] == 6
+    assert grid["rows"] == 2
+    assert grid["capacity_per_sheet"] == 12
+    assert grid["sheets_needed"] == 5
     assert grid["last_sheet_count"] == 12
 
     result, pdf_path, img_px = _render_service_fit_sheet(
-        tmp_path, 70, 110, 60, (4, 4, 4, 4), 2
+        tmp_path, 70, 110, 60, (4, 4, 4, 4), 2, rotation_allowed=False
     )
-    assert result.sheet_count == 4
-    assert result.per_sheet_capacity[1] == 16
+    assert result.sheet_count == 5
+    assert result.per_sheet_capacity[1] == 12
     assert len(result.sheets[-1].placements) == 12
 
     doc = fitz.open(pdf_path)

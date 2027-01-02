@@ -9,6 +9,13 @@
   </div>
 </div>
 
+{% if error %}
+<div class="alert alert-error" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
 <div class="stat-row">
   <div class="stat">
     <div class="stat-label">الأوراق</div>

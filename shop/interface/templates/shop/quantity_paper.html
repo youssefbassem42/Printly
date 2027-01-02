@@ -44,8 +44,8 @@
   <section class="panel">
     <div class="panel-body">
       <div class="field" style="max-width: 280px">
-        <label class="field-label" for="id_quantity_cards">الكمية (كارت) <span class="req">الحد الأقصى 5000</span></label>
-        <input class="input" id="id_quantity_cards" type="number" name="quantity_cards" min="1" max="5000" value="{{ quantity_value }}" required>
+        <label class="field-label" for="id_quantity_cards">الكمية (كارت) <span class="req">الحد الأقصى {{ max_quantity_cards }}</span></label>
+        <input class="input" id="id_quantity_cards" type="number" name="quantity_cards" min="1" max="{{ max_quantity_cards }}" value="{{ quantity_value }}" required>
       </div>
 
       <h2 class="section-title">نوع الورق</h2>
@@ -56,6 +56,7 @@
           <span class="choice-row-text">
             <span class="choice-row-title">{{ paper.name }}</span>
             <span class="choice-row-meta">سعر الورقة</span>
+            {% if paper.stock_warning %}<span class="choice-row-warn">{{ paper.stock_warning }}</span>{% endif %}
           </span>
           <span class="choice-row-price">{{ paper.price_display }} جنيه</span>
         </label>

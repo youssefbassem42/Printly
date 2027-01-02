@@ -9,6 +9,13 @@
   </div>
 </div>
 
+{% if error %}
+<div class="alert alert-error" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
 <div class="design-frame">
   <img src="{{ design_preview_uri }}" alt="معاينة التصميم">
 </div>

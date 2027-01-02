@@ -26,7 +26,7 @@
     <div class="panel-body">
       <div class="form-grid">
         <div class="field field-full">
-          <label class="field-label" for="id_design_file">صور التصميم <span class="req">(JPG أو PNG، بلا حد)</span></label>
+          <label class="field-label" for="id_design_file">صور التصميم <span class="req">(JPG أو PNG، حتى {{ max_images }} صورة)</span></label>
           <div class="file-field" data-file-field>
             <label class="file-field-button" for="id_design_file">اختيار ملف</label>
             <span class="file-field-name" data-file-name>لم يتم اختيار ملف</span>
@@ -51,6 +51,7 @@
           <span class="choice-row-text">
             <span class="choice-row-title">{{ paper.name }}</span>
             <span class="choice-row-meta">سعر الورقة</span>
+            {% if paper.stock_warning %}<span class="choice-row-warn">{{ paper.stock_warning }}</span>{% endif %}
           </span>
           <span class="choice-row-price">{{ paper.price_display }} جنيه</span>
         </label>

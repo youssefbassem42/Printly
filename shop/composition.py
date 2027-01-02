@@ -33,6 +33,7 @@ from shop.adapters.db.models import (
     Payment,
     PriceRule,
     ServiceRun,
+    SettingChange,
     SheetSize,
     ShopSettings,
     Template,
@@ -52,6 +53,24 @@ from shop.adapters.render.print_pdf import (
     imposition_result_from_payload,
     render_print_file,
     sheet_size_from_request_payload,
+)
+from shop.application import use_cases
+from shop.application.settings import (
+    FieldChange,
+    PaperDraft,
+    PriceRuleDraft,
+    ShopSettingsDraft,
+    active_value_label,
+    card_size_log_values,
+    changed_fields,
+    paper_draft_log_values,
+    paper_log_values,
+    price_rule_draft_log_values,
+    price_rule_log_values,
+    shop_settings_draft_log_values,
+    shop_settings_log_values,
+    validate_layout_for_card_sizes,
+    validate_service_layout,
 )
 from shop.domain.imposition import (
     Constraints,
@@ -303,6 +322,441 @@ def get_active_paper_type(paper_type_id: int) -> PaperType | None:
 def get_paper_type(paper_type_id: int) -> PaperType | None:
     paper: PaperType | None = PaperType.objects.filter(pk=paper_type_id).first()
     return paper
+
+
+def all_paper_types() -> list[PaperType]:
+    papers: list[PaperType] = list(PaperType.objects.order_by("pk"))
+    return papers
+
+
+def all_templates() -> list[Template]:
+    templates: list[Template] = list(Template.objects.order_by("card_type", "name", "pk"))
+    return templates
+
+
+def get_template(template_id: int) -> Template | None:
+    template: Template | None = Template.objects.filter(pk=template_id).first()
+    return template
+
+
+def active_card_size_map() -> dict[str, CardSize]:
+    sizes: dict[str, CardSize] = {}
+    for card_type in card_type_values():
+        card_size = active_card_size(card_type)
+        if card_size is not None:
+            sizes[card_type] = card_size
+    return sizes
+
+
+def current_layout_basis() -> tuple[int, int, Margins, int]:
+    settings_row = get_shop_settings()
+    sheet_size = active_sheet_size()
+    sheet_width_mm = int(sheet_size.width_mm) if sheet_size is not None else 480
+    sheet_height_mm = int(sheet_size.height_mm) if sheet_size is not None else 330
+    margins_raw = (settings_row.margins or {}) if settings_row is not None else {}
+    margins = Margins(
+        top_mm=int(margins_raw.get("top_mm", 6)),
+        right_mm=int(margins_raw.get("right_mm", 6)),
+        bottom_mm=int(margins_raw.get("bottom_mm", 6)),
+        left_mm=int(margins_raw.get("left_mm", 6)),
+    )
+    gap_mm = int(settings_row.gap_mm) if settings_row is not None else 3
+    return sheet_width_mm, sheet_height_mm, margins, gap_mm
+
+
+def _paper_model_log_values(paper: PaperType) -> dict[str, str]:
+    stock = paper.stock_sheets
+    stock_value = None if stock is None else int(stock)
+    return paper_log_values(
+        name=str(paper.name),
+        price_per_sheet_piasters=int(paper.price_per_sheet_piasters),
+        stock_sheets=stock_value,
+        low_stock_threshold_sheets=int(paper.low_stock_threshold_sheets),
+        is_active=bool(paper.is_active),
+    )
+
+
+def _record_setting_changes(
+    *,
+    changed_by: str,
+    section: str,
+    entity_type: str,
+    entity_id: int | None,
+    changes: Iterable[FieldChange],
+) -> None:
+    for change in changes:
+        SettingChange.objects.create(
+            changed_by=changed_by,
+            section=section,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            field_key=change.field_key,
+            old_value=change.old_value,
+            new_value=change.new_value,
+        )
+
+
+def create_paper_type(draft: PaperDraft, *, changed_by: str) -> PaperType:
+    old_values = {
+        "name": "",
+        "price_per_sheet_piasters": "0.00",
+        "stock_sheets": "",
+        "low_stock_threshold_sheets": "0",
+        "is_active": active_value_label(False),
+    }
+    changes = changed_fields(old_values, paper_draft_log_values(draft))
+    with transaction.atomic():
+        paper = cast(
+            PaperType,
+            PaperType.objects.create(
+                name=draft.name,
+                price_per_sheet_piasters=draft.price_per_sheet_piasters,
+                stock_sheets=draft.stock_sheets,
+                low_stock_threshold_sheets=draft.low_stock_threshold_sheets,
+                is_active=draft.is_active,
+            ),
+        )
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="papers",
+            entity_type="paper",
+            entity_id=int(paper.pk),
+            changes=changes,
+        )
+    return paper
+
+
+def update_paper_type(
+    paper: PaperType,
+    draft: PaperDraft,
+    *,
+    changed_by: str,
+) -> list[FieldChange]:
+    changes = changed_fields(_paper_model_log_values(paper), paper_draft_log_values(draft))
+    if not changes:
+        return []
+    with transaction.atomic():
+        paper.name = draft.name
+        paper.price_per_sheet_piasters = draft.price_per_sheet_piasters
+        paper.stock_sheets = draft.stock_sheets
+        paper.low_stock_threshold_sheets = draft.low_stock_threshold_sheets
+        paper.is_active = draft.is_active
+        paper.save(
+            update_fields=[
+                "name",
+                "price_per_sheet_piasters",
+                "stock_sheets",
+                "low_stock_threshold_sheets",
+                "is_active",
+                "updated_at",
+            ]
+        )
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="papers",
+            entity_type="paper",
+            entity_id=int(paper.pk),
+            changes=changes,
+        )
+    return changes
+
+
+def set_paper_active(
+    paper: PaperType,
+    is_active: bool,
+    *,
+    changed_by: str,
+) -> list[FieldChange]:
+    old_values = _paper_model_log_values(paper)
+    new_values = dict(old_values)
+    new_values["is_active"] = active_value_label(is_active)
+    changes = changed_fields(old_values, new_values)
+    if not changes:
+        return []
+    with transaction.atomic():
+        paper.is_active = is_active
+        paper.save(update_fields=["is_active", "updated_at"])
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="papers",
+            entity_type="paper",
+            entity_id=int(paper.pk),
+            changes=changes,
+        )
+    return changes
+
+
+def save_card_sizes(
+    sizes: Mapping[str, tuple[int, int]],
+    *,
+    changed_by: str,
+) -> list[FieldChange]:
+    final_sizes = {
+        card_type: (int(row.width_mm), int(row.height_mm))
+        for card_type, row in active_card_size_map().items()
+    }
+    final_sizes.update(sizes)
+    sheet_width_mm, sheet_height_mm, margins, gap_mm = current_layout_basis()
+    validate_layout_for_card_sizes(
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+        margins=margins,
+        gap_mm=gap_mm,
+        card_sizes=final_sizes,
+    )
+    all_changes: list[FieldChange] = []
+    with transaction.atomic():
+        for card_type, (width_mm, height_mm) in sizes.items():
+            active_row = active_card_size(card_type)
+            new_values = card_size_log_values(card_type, width_mm, height_mm)
+            if active_row is None:
+                old_values = {
+                    f"width_mm_{card_type}": "",
+                    f"height_mm_{card_type}": "",
+                }
+                changes = changed_fields(old_values, new_values)
+                created = cast(
+                    CardSize,
+                    CardSize.objects.create(
+                        card_type=card_type,
+                        width_mm=width_mm,
+                        height_mm=height_mm,
+                        is_active=True,
+                    ),
+                )
+                _record_setting_changes(
+                    changed_by=changed_by,
+                    section="card_sizes",
+                    entity_type="card_size",
+                    entity_id=int(created.pk),
+                    changes=changes,
+                )
+                all_changes.extend(changes)
+                continue
+            old_values = card_size_log_values(
+                card_type,
+                int(active_row.width_mm),
+                int(active_row.height_mm),
+            )
+            changes = changed_fields(old_values, new_values)
+            if not changes:
+                continue
+            active_row.width_mm = width_mm
+            active_row.height_mm = height_mm
+            active_row.save(update_fields=["width_mm", "height_mm", "updated_at"])
+            _record_setting_changes(
+                changed_by=changed_by,
+                section="card_sizes",
+                entity_type="card_size",
+                entity_id=int(active_row.pk),
+                changes=changes,
+            )
+            all_changes.extend(changes)
+    return all_changes
+
+
+def _price_rule_model_log_values(rule: PriceRule) -> dict[str, str]:
+    return price_rule_log_values(
+        margin_percent=int(rule.margin_percent),
+        rounding_step_piasters=int(rule.rounding_step_piasters),
+        minimum_price_piasters=int(rule.minimum_price_piasters),
+        deposit_percent=int(rule.deposit_percent),
+    )
+
+
+def save_price_rule(
+    draft: PriceRuleDraft,
+    *,
+    changed_by: str,
+) -> tuple[PriceRule, list[FieldChange]]:
+    with transaction.atomic():
+        settings_row = ensure_shop_settings()
+        old_rule = price_rule_for_settings(settings_row)
+        if old_rule is not None:
+            old_values = _price_rule_model_log_values(old_rule)
+        else:
+            old_values = {
+                "margin_percent": "",
+                "rounding_step_piasters": "",
+                "minimum_price_piasters": "",
+                "deposit_percent": "",
+            }
+        changes = changed_fields(old_values, price_rule_draft_log_values(draft))
+        if not changes and old_rule is not None:
+            return old_rule, []
+        new_rule = cast(
+            PriceRule,
+            PriceRule.objects.create(
+                margin_percent=draft.margin_percent,
+                rounding_step_piasters=draft.rounding_step_piasters,
+                minimum_price_piasters=draft.minimum_price_piasters,
+                deposit_percent=draft.deposit_percent,
+                is_active=True,
+            ),
+        )
+        if old_rule is not None and old_rule.pk != new_rule.pk:
+            old_rule.is_active = False
+            old_rule.save(update_fields=["is_active", "updated_at"])
+        settings_row.default_price_rule = new_rule
+        settings_row.save(update_fields=["default_price_rule", "updated_at"])
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="price_rule",
+            entity_type="price_rule",
+            entity_id=int(new_rule.pk),
+            changes=changes,
+        )
+    return new_rule, changes
+
+
+def _shop_settings_model_log_values(
+    settings_row: ShopSettings,
+    sheet_size: SheetSize | None,
+) -> dict[str, str]:
+    margins = settings_row.margins or {}
+    sheet_width_mm = int(sheet_size.width_mm) if sheet_size is not None else 480
+    sheet_height_mm = int(sheet_size.height_mm) if sheet_size is not None else 330
+    return shop_settings_log_values(
+        shop_name=str(settings_row.shop_name),
+        shop_phone=str(settings_row.shop_phone),
+        shop_address=str(settings_row.shop_address),
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+        margin_top_mm=int(margins.get("top_mm", 6)),
+        margin_right_mm=int(margins.get("right_mm", 6)),
+        margin_bottom_mm=int(margins.get("bottom_mm", 6)),
+        margin_left_mm=int(margins.get("left_mm", 6)),
+        gap_mm=int(settings_row.gap_mm),
+        service_margin_mm=int(settings_row.service_margin_mm),
+        service_gap_mm=int(settings_row.service_gap_mm),
+        max_copies=int(settings_row.max_copies),
+        max_images=int(settings_row.max_images),
+        max_sheets=int(settings_row.max_sheets),
+        max_quantity_cards=int(settings_row.max_quantity_cards),
+    )
+
+
+def save_shop_settings(
+    draft: ShopSettingsDraft,
+    *,
+    changed_by: str,
+) -> list[FieldChange]:
+    draft_margins = Margins(
+        top_mm=draft.margin_top_mm,
+        right_mm=draft.margin_right_mm,
+        bottom_mm=draft.margin_bottom_mm,
+        left_mm=draft.margin_left_mm,
+    )
+    active_sizes = {
+        card_type: (int(row.width_mm), int(row.height_mm))
+        for card_type, row in active_card_size_map().items()
+    }
+    validate_layout_for_card_sizes(
+        sheet_width_mm=draft.sheet_width_mm,
+        sheet_height_mm=draft.sheet_height_mm,
+        margins=draft_margins,
+        gap_mm=draft.gap_mm,
+        card_sizes=active_sizes,
+    )
+    validate_service_layout(
+        sheet_width_mm=draft.sheet_width_mm,
+        sheet_height_mm=draft.sheet_height_mm,
+        service_margin_mm=draft.service_margin_mm,
+        service_gap_mm=draft.service_gap_mm,
+    )
+    with transaction.atomic():
+        settings_row = ensure_shop_settings()
+        sheet_size = active_sheet_size()
+        old_values = _shop_settings_model_log_values(settings_row, sheet_size)
+        changes = changed_fields(old_values, shop_settings_draft_log_values(draft))
+        if not changes:
+            return []
+        if sheet_size is None:
+            SheetSize.objects.create(
+                width_mm=draft.sheet_width_mm,
+                height_mm=draft.sheet_height_mm,
+                is_active=True,
+            )
+        else:
+            sheet_size.width_mm = draft.sheet_width_mm
+            sheet_size.height_mm = draft.sheet_height_mm
+            sheet_size.save(update_fields=["width_mm", "height_mm", "updated_at"])
+        settings_row.shop_name = draft.shop_name
+        settings_row.shop_phone = draft.shop_phone
+        settings_row.shop_address = draft.shop_address
+        settings_row.margins = draft.margins
+        settings_row.gap_mm = draft.gap_mm
+        settings_row.service_margin_mm = draft.service_margin_mm
+        settings_row.service_gap_mm = draft.service_gap_mm
+        settings_row.max_copies = draft.max_copies
+        settings_row.max_images = draft.max_images
+        settings_row.max_sheets = draft.max_sheets
+        settings_row.max_quantity_cards = draft.max_quantity_cards
+        settings_row.save(
+            update_fields=[
+                "shop_name",
+                "shop_phone",
+                "shop_address",
+                "margins",
+                "gap_mm",
+                "service_margin_mm",
+                "service_gap_mm",
+                "max_copies",
+                "max_images",
+                "max_sheets",
+                "max_quantity_cards",
+                "updated_at",
+            ]
+        )
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="shop",
+            entity_type="shop_settings",
+            entity_id=int(settings_row.pk),
+            changes=changes,
+        )
+    return changes
+
+
+def set_template_active(
+    template: Template,
+    is_active: bool,
+    *,
+    changed_by: str,
+) -> list[FieldChange]:
+    old_values = {"is_active": active_value_label(bool(template.is_active))}
+    new_values = {"is_active": active_value_label(is_active)}
+    changes = changed_fields(old_values, new_values)
+    if not changes:
+        return []
+    with transaction.atomic():
+        template.is_active = is_active
+        template.save(update_fields=["is_active", "updated_at"])
+        _record_setting_changes(
+            changed_by=changed_by,
+            section="templates",
+            entity_type="template",
+            entity_id=int(template.pk),
+            changes=changes,
+        )
+    return changes
+
+
+def recent_setting_changes(limit: int = 50) -> list[SettingChange]:
+    rows: list[SettingChange] = list(
+        SettingChange.objects.order_by("-changed_at", "-pk")[:limit]
+    )
+    return rows
+
+
+def delete_order(order: Order) -> None:
+    with transaction.atomic():
+        order.refresh_from_db()
+        use_cases.restore_stock_on_order_deletion(order)
+        Approval.objects.filter(order=order).delete()
+        PreviewVersion.objects.filter(order=order).delete()
+        Design.objects.filter(order=order).delete()
+        order.delete()
 
 
 def active_card_size(card_type: str) -> CardSize | None:
@@ -666,68 +1120,33 @@ def service_grid_info(
     on the last sheet. Uses service-specific margins (default 4 mm) and gap
     (default 2 mm).
     """
-    margins = get_service_margins()
-    gap_mm = get_service_gap_mm()
-    usable_width_mm = sheet_width_mm - margins.left_mm - margins.right_mm
-    usable_height_mm = sheet_height_mm - margins.top_mm - margins.bottom_mm
-
-    def _axis_capacity(usable_mm: int, size_mm: int) -> int:
-        if size_mm <= 0:
-            return 0
-        return (usable_mm + gap_mm) // (size_mm + gap_mm)
-
-    # Upright orientation
-    cols_upright = _axis_capacity(usable_width_mm, width_mm)
-    rows_upright = _axis_capacity(usable_height_mm, height_mm)
-    cap_upright = cols_upright * rows_upright
-
-    # Rotated orientation
-    cols_rotated = _axis_capacity(usable_width_mm, height_mm)
-    rows_rotated = _axis_capacity(usable_height_mm, width_mm)
-    cap_rotated = cols_rotated * rows_rotated
-
-    def _sheets_needed(capacity: int) -> int:
-        if capacity <= 0:
-            return 0
-        return -(-quantity // capacity)
-
-    sheets_upright = _sheets_needed(cap_upright)
-    sheets_rotated = _sheets_needed(cap_rotated)
-
-    if sheets_rotated < sheets_upright and cap_rotated > 0:
-        columns = cols_rotated
-        rows = rows_rotated
-        capacity = cap_rotated
-    else:
-        columns = cols_upright
-        rows = rows_upright
-        capacity = cap_upright
-
-    sheets_needed = _sheets_needed(capacity)
-    if sheets_needed > 0 and capacity > 0:
-        last_sheet_count = quantity - (sheets_needed - 1) * capacity
-    else:
-        last_sheet_count = quantity
-
+    result = compute_service_imposition(
+        width_mm=width_mm,
+        height_mm=height_mm,
+        quantity=quantity,
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+    )
+    first_sheet = result.sheets[0]
+    capacity = result.per_sheet_capacity[1]
     return {
-        "columns": columns,
-        "rows": rows,
+        "columns": len({placement.x_mm for placement in first_sheet.placements}),
+        "rows": len({placement.y_mm for placement in first_sheet.placements}),
         "capacity_per_sheet": capacity,
-        "sheets_needed": sheets_needed,
-        "last_sheet_count": last_sheet_count,
+        "sheets_needed": result.sheet_count,
+        "last_sheet_count": len(result.sheets[-1].placements),
     }
 
 
 def get_service_margins() -> Margins:
     """Return the service-specific margins (4 mm each by default)."""
     settings_row = get_shop_settings()
-    margins = (settings_row.margins or {}) if settings_row is not None else {}
-    default_margin = settings_row.service_margin_mm if settings_row else 4
+    margin_mm = int(settings_row.service_margin_mm) if settings_row is not None else 4
     return Margins(
-        top_mm=int(margins.get("top_mm", default_margin)),
-        right_mm=int(margins.get("right_mm", default_margin)),
-        bottom_mm=int(margins.get("bottom_mm", default_margin)),
-        left_mm=int(margins.get("left_mm", default_margin)),
+        top_mm=margin_mm,
+        right_mm=margin_mm,
+        bottom_mm=margin_mm,
+        left_mm=margin_mm,
     )
 
 
@@ -759,7 +1178,41 @@ def compute_service_imposition(
                 width_mm=width_mm,
                 height_mm=height_mm,
                 quantity=quantity,
+                rotation_allowed=False,
             )
+        ],
+        constraints=Constraints(
+            margins_mm=margins,
+            gap_mm=gap_mm,
+        ),
+        algorithm_version="grid-v2",
+    )
+    return impose(request)
+
+
+def compute_service_multi_imposition(
+    *,
+    image_count: int,
+    width_mm: int,
+    height_mm: int,
+    sheet_width_mm: int,
+    sheet_height_mm: int,
+) -> ImpositionResult:
+    """Run grid-v2 imposition for a multi-image service job without rotation."""
+    margins = get_service_margins()
+    gap_mm = get_service_gap_mm()
+    request = ImpositionRequest(
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+        items=[
+            Item(
+                design_id=index + 1,
+                width_mm=width_mm,
+                height_mm=height_mm,
+                quantity=1,
+                rotation_allowed=False,
+            )
+            for index in range(image_count)
         ],
         constraints=Constraints(
             margins_mm=margins,

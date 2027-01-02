@@ -38,6 +38,12 @@
           <a class="nav-item" href="{% url 'shop:service_single' %}">رص صورة واحدة</a>
           <a class="nav-item" href="{% url 'shop:service_multi' %}">رص صور</a>
         </div>
+        {% if request.user.is_staff %}
+        <a class="nav-item{% if nav_section == 'settings' %} is-active{% endif %}" href="{% url 'shop:settings' %}">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg>
+          <span>الإعدادات</span>
+        </a>
+        {% endif %}
       </nav>
 
       <div class="sidebar-foot">

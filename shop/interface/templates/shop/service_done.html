@@ -14,6 +14,8 @@
   <span>تم إنشاء ملف الطباعة وتسجيل العمل في اللوحة.</span>
 </div>
 
+{% if print_instruction %}<div class="callout mt-5" role="status">{{ print_instruction }}</div>{% endif %}
+
 <section class="panel mt-5">
   <div class="panel-head">
     <h2 class="panel-title">ملخص العمل</h2>

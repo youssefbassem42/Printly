@@ -21,7 +21,9 @@ from django.http import (
     HttpRequest,
     HttpResponse,
     HttpResponseBadRequest,
+    HttpResponseForbidden,
     HttpResponseNotAllowed,
+    JsonResponse,
 )
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -35,23 +37,34 @@ from shop.application.formatting import (
     format_iso_date_to_arabic,
     format_piasters,
     order_status_label,
+    parse_nonnegative_pounds_to_piasters,
     parse_pounds_to_piasters,
 )
 from shop.application.print_quality import print_resolution_warning
+from shop.application.settings import (
+    PriceRuleDraft,
+    SettingsValidationError,
+    compute_price_example,
+    format_card_size_cm,
+    paper_stock_warning,
+    preview_cards_per_sheet,
+    setting_field_label,
+    setting_section_label,
+    validate_card_size_cm_fields,
+    validate_card_sizes_fields,
+    validate_paper_fields,
+    validate_price_rule_fields,
+    validate_shop_settings_fields,
+)
 from shop.application.use_cases import (
     DeliveryBalanceDue,
     IllegalTransition,
     ImpossibleLayout,
+    InsufficientStock,
     OrderNotPriced,
     ProductionBlocked,
 )
 from shop.composition import Order, PreviewVersion, shop_files_dir
-from shop.domain.imposition import (
-    Constraints,
-    ImpositionRequest,
-    Item,
-    impose,
-)
 from shop.interface.card_fields import (
     card_field_names_for_card_type,
     card_fields_for_card_type,
@@ -173,6 +186,26 @@ def _order_or_404(order_id: int) -> Order:
 def _order_customer_name(order: Order) -> str:
     customer = composition.get_customer(order.customer_id)
     return str(customer.name) if customer is not None else ""
+
+
+def _paper_choice_rows() -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for paper in composition.active_paper_types():
+        stock = paper.stock_sheets
+        warning = paper_stock_warning(
+            name=str(paper.name),
+            stock_sheets=None if stock is None else int(stock),
+            low_stock_threshold_sheets=int(paper.low_stock_threshold_sheets),
+        )
+        rows.append(
+            {
+                "id": int(paper.pk),
+                "name": str(paper.name),
+                "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
+                "stock_warning": warning,
+            }
+        )
+    return rows
 
 
 def _screen_context(
@@ -582,20 +615,22 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         existing_order_id = _draft_order_id(draft)
         if existing_order_id is not None:
             return redirect("shop:price", order_id=existing_order_id)
+        settings_row = composition.get_shop_settings()
+        if settings_row is None:
+            return _invalid_operation()
         try:
             quantity_cards = int(fields.get("quantity_cards", ""))
             paper_type_id = int(fields.get("paper_type_id", ""))
         except ValueError:
             return _invalid_operation()
-        if quantity_cards <= 0 or quantity_cards > 5000:
+        if quantity_cards <= 0 or quantity_cards > int(settings_row.max_quantity_cards):
             return _invalid_operation()
         no_deposit = fields.get("no_deposit", "").strip().lower() in {"1", "true", "on", "yes"}
         deposit_percent_override = 0 if no_deposit else None
         customer_record = composition.get_customer(_draft_customer_id(draft) or 0)
         paper_record = composition.get_active_paper_type(paper_type_id)
-        settings_row = composition.get_shop_settings()
         sheet_size = composition.active_sheet_size()
-        if customer_record is None or paper_record is None or settings_row is None:
+        if customer_record is None or paper_record is None:
             return _invalid_operation()
         if sheet_size is None:
             return _invalid_operation()
@@ -677,12 +712,14 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
         _save_draft(request, draft)
         return redirect("shop:price", order_id=order.pk)
 
+    settings_row = composition.ensure_shop_settings()
     context = _screen_context(
         step=6,
         order_id=_draft_order_id(draft),
         customer_name=str(draft.get("customer_name", "")),
         back_url=reverse("shop:confirm"),
     )
+    context["max_quantity_cards"] = int(settings_row.max_quantity_cards)
     existing_order_id = _draft_order_id(draft)
     if existing_order_id is not None:
         existing_order = composition.get_order(existing_order_id)
@@ -695,14 +732,7 @@ def quantity_paper(request: HttpRequest) -> HttpResponse:
             return render(request, "shop/quantity_paper.html", context)
     context["locked_order"] = False
     context["quantity_value"] = 1
-    papers = [
-        {
-            "id": int(paper.pk),
-            "name": str(paper.name),
-            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
-        }
-        for paper in composition.active_paper_types()
-    ]
+    papers = _paper_choice_rows()
     if not papers:
         context["error"] = "لا توجد أنواع ورق مفعلة. يرجى إضافة نوع ورق واحد على الأقل."
     context["papers"] = papers
@@ -793,6 +823,7 @@ def _preview_screen_context(
     preview_version: PreviewVersion,
     *,
     print_warning: str = "",
+    error: str = "",
 ) -> dict[str, object] | None:
     del request
     design = composition.get_design(preview_version.design_id)
@@ -813,6 +844,7 @@ def _preview_screen_context(
             "preview_version_no": int(preview_version.version_no),
             "design_preview_uri": preview_uri,
             "print_warning": print_warning,
+            "error": error,
         }
     )
     return context
@@ -897,6 +929,17 @@ def approve_preview(request: HttpRequest, order_id: int) -> HttpResponse:
                 print_file_exists=composition.print_file_exists,
                 get_latest_preview=composition.get_latest_preview,
             )
+    except InsufficientStock as exc:
+        context = _preview_screen_context(
+            request,
+            order,
+            preview_version,
+            print_warning=warning,
+            error=str(exc),
+        )
+        if context is None:
+            return _invalid_operation()
+        return render(request, "shop/preview.html", context)
     except _DOMAIN_ERRORS:
         return _invalid_operation()
     return redirect("shop:print_screen", order_id=order.pk)
@@ -1153,6 +1196,407 @@ def _format_arabic_datetime(value) -> str:
     return f"{date_text}، {hour}:{local.minute:02d} {period}"
 
 
+# --- Owner settings -----------------------------------------------------------
+
+_SETTINGS_SECTIONS = frozenset({"papers", "card_sizes", "price_rule", "shop", "templates"})
+_PAPER_FIELDS = frozenset(
+    {
+        "section",
+        "action",
+        "paper_id",
+        "name",
+        "price_pounds",
+        "stock_sheets",
+        "low_stock_threshold_sheets",
+        "is_active",
+    }
+)
+_PRICE_RULE_FIELDS = frozenset(
+    {
+        "section",
+        "margin_percent",
+        "rounding_step_pounds",
+        "minimum_price_pounds",
+        "deposit_percent",
+    }
+)
+_SHOP_FIELDS = frozenset(
+    {
+        "section",
+        "shop_name",
+        "shop_phone",
+        "shop_address",
+        "sheet_width_mm",
+        "sheet_height_mm",
+        "margin_top_mm",
+        "margin_right_mm",
+        "margin_bottom_mm",
+        "margin_left_mm",
+        "gap_mm",
+        "service_margin_mm",
+        "service_gap_mm",
+        "max_copies",
+        "max_images",
+        "max_sheets",
+        "max_quantity_cards",
+    }
+)
+_TEMPLATE_FIELDS = frozenset({"section", "template_id", "is_active"})
+
+
+def _owner_forbidden(request: HttpRequest) -> HttpResponse | None:
+    if not bool(request.user.is_staff):
+        return HttpResponseForbidden("هذه الصفحة مخصصة لصاحب المطبعة فقط.")
+    return None
+
+
+def _settings_allowed_fields(section: str) -> frozenset[str]:
+    if section == "papers":
+        return _PAPER_FIELDS
+    if section == "card_sizes":
+        fields = {"section"}
+        for card_type in composition.card_type_values():
+            fields.add(f"width_cm_{card_type}")
+            fields.add(f"height_cm_{card_type}")
+        return frozenset(fields)
+    if section == "price_rule":
+        return _PRICE_RULE_FIELDS
+    if section == "shop":
+        return _SHOP_FIELDS
+    return _TEMPLATE_FIELDS
+
+
+def _settings_context(*, errors: list[str] | None = None) -> dict[str, object]:
+    settings_row = composition.ensure_shop_settings()
+    sheet_width_mm, sheet_height_mm, margins, gap_mm = composition.current_layout_basis()
+    size_map = composition.active_card_size_map()
+    card_types: list[dict[str, object]] = []
+    for card_type in composition.card_type_values():
+        row = size_map.get(card_type)
+        width_cm = format_card_size_cm(int(row.width_mm)) if row is not None else ""
+        height_cm = format_card_size_cm(int(row.height_mm)) if row is not None else ""
+        cards_per_sheet = ""
+        if row is not None:
+            try:
+                cards_per_sheet = str(
+                    preview_cards_per_sheet(
+                        width_mm=int(row.width_mm),
+                        height_mm=int(row.height_mm),
+                        sheet_width_mm=sheet_width_mm,
+                        sheet_height_mm=sheet_height_mm,
+                        margins=margins,
+                        gap_mm=gap_mm,
+                    )
+                )
+            except SettingsValidationError:
+                cards_per_sheet = ""
+        card_types.append(
+            {
+                "value": card_type,
+                "label": card_type_label(card_type),
+                "width_cm": width_cm,
+                "height_cm": height_cm,
+                "cards_per_sheet": cards_per_sheet,
+            }
+        )
+
+    all_papers = composition.all_paper_types()
+    papers: list[dict[str, object]] = []
+    for paper in all_papers:
+        stock = int(paper.stock_sheets) if paper.stock_sheets is not None else None
+        warning = paper_stock_warning(
+            name=str(paper.name),
+            stock_sheets=stock,
+            low_stock_threshold_sheets=int(paper.low_stock_threshold_sheets),
+        )
+        papers.append(
+            {
+                "id": int(paper.pk),
+                "name": str(paper.name),
+                "price_pounds": format_piasters(int(paper.price_per_sheet_piasters)),
+                "stock_sheets": "" if stock is None else str(stock),
+                "low_stock_threshold_sheets": str(int(paper.low_stock_threshold_sheets)),
+                "is_active": bool(paper.is_active),
+                "stock_warning": warning,
+            }
+        )
+
+    rule = composition.price_rule_for_settings(settings_row)
+    if rule is not None:
+        rule_values: dict[str, str] = {
+            "margin_percent": str(int(rule.margin_percent)),
+            "rounding_step_pounds": format_piasters(int(rule.rounding_step_piasters)),
+            "minimum_price_pounds": format_piasters(int(rule.minimum_price_piasters)),
+            "deposit_percent": str(int(rule.deposit_percent)),
+        }
+        rule_draft = PriceRuleDraft(
+            margin_percent=int(rule.margin_percent),
+            rounding_step_piasters=int(rule.rounding_step_piasters),
+            minimum_price_piasters=int(rule.minimum_price_piasters),
+            deposit_percent=int(rule.deposit_percent),
+        )
+    else:
+        rule_values = {
+            "margin_percent": "",
+            "rounding_step_pounds": "",
+            "minimum_price_pounds": "",
+            "deposit_percent": "",
+        }
+        rule_draft = None
+
+    active_papers = composition.active_paper_types()
+    example_paper = active_papers[0] if active_papers else (all_papers[0] if all_papers else None)
+    example_paper_price = (
+        int(example_paper.price_per_sheet_piasters) if example_paper is not None else 0
+    )
+    example_total = "—"
+    example_deposit = "—"
+    example_paper_cost = "—"
+    if rule_draft is not None:
+        try:
+            quote = compute_price_example(
+                rule=rule_draft,
+                paper_price_piasters=example_paper_price,
+                sheet_count=1,
+            )
+            example_total = format_piasters(quote.total_piasters)
+            example_deposit = format_piasters(quote.deposit_piasters)
+            example_paper_cost = format_piasters(quote.paper_cost_piasters)
+        except SettingsValidationError:
+            example_total = "—"
+            example_deposit = "—"
+            example_paper_cost = "—"
+
+    shop_values: dict[str, str] = {
+        "shop_name": str(settings_row.shop_name),
+        "shop_phone": str(settings_row.shop_phone),
+        "shop_address": str(settings_row.shop_address),
+        "sheet_width_mm": str(sheet_width_mm),
+        "sheet_height_mm": str(sheet_height_mm),
+        "margin_top_mm": str(margins.top_mm),
+        "margin_right_mm": str(margins.right_mm),
+        "margin_bottom_mm": str(margins.bottom_mm),
+        "margin_left_mm": str(margins.left_mm),
+        "gap_mm": str(gap_mm),
+        "service_margin_mm": str(int(settings_row.service_margin_mm)),
+        "service_gap_mm": str(int(settings_row.service_gap_mm)),
+        "max_copies": str(int(settings_row.max_copies)),
+        "max_images": str(int(settings_row.max_images)),
+        "max_sheets": str(int(settings_row.max_sheets)),
+        "max_quantity_cards": str(int(settings_row.max_quantity_cards)),
+    }
+
+    templates = [
+        {
+            "id": int(template.pk),
+            "name": str(template.name),
+            "card_type_label": card_type_label(str(template.card_type)),
+            "is_active": bool(template.is_active),
+        }
+        for template in composition.all_templates()
+    ]
+
+    changes = [
+        {
+            "changed_at_display": _format_arabic_datetime(change.changed_at),
+            "changed_by": str(change.changed_by),
+            "section_label": setting_section_label(str(change.section)),
+            "field_label": setting_field_label(str(change.field_key)),
+            "old_value": str(change.old_value),
+            "new_value": str(change.new_value),
+        }
+        for change in composition.recent_setting_changes()
+    ]
+
+    return {
+        "errors": errors or [],
+        "papers": papers,
+        "card_types": card_types,
+        "price_rule": rule_values,
+        "price_example": {
+            "paper_price_pounds": format_piasters(example_paper_price),
+            "sheet_count": "1",
+            "paper_cost_display": example_paper_cost,
+            "total_display": example_total,
+            "deposit_display": example_deposit,
+        },
+        "shop": shop_values,
+        "templates": templates,
+        "changes": changes,
+    }
+
+
+def _parse_positive_id(raw: str) -> int:
+    text = raw.strip()
+    if not text.isdecimal():
+        raise SettingsValidationError(["المعرف المطلوب غير صالح."])
+    value = int(text)
+    if value <= 0:
+        raise SettingsValidationError(["المعرف المطلوب غير صالح."])
+    return value
+
+
+def _save_settings_section(
+    section: str,
+    fields: dict[str, str],
+    *,
+    changed_by: str,
+) -> None:
+    if section == "papers":
+        action = fields.get("action", "").strip()
+        if action == "create":
+            paper_draft = validate_paper_fields(fields)
+            composition.create_paper_type(paper_draft, changed_by=changed_by)
+            return
+        if action == "update":
+            paper = composition.get_paper_type(_parse_positive_id(fields.get("paper_id", "")))
+            if paper is None:
+                raise SettingsValidationError(["نوع الورق غير موجود."])
+            if "is_active" not in fields:
+                fields["is_active"] = "true" if paper.is_active else "false"
+            paper_draft = validate_paper_fields(fields)
+            composition.update_paper_type(paper, paper_draft, changed_by=changed_by)
+            return
+        raise SettingsValidationError(["العملية المطلوبة غير صالحة."])
+    if section == "card_sizes":
+        sizes = validate_card_sizes_fields(fields, composition.card_type_values())
+        composition.save_card_sizes(sizes, changed_by=changed_by)
+        return
+    if section == "price_rule":
+        price_draft = validate_price_rule_fields(fields)
+        composition.save_price_rule(price_draft, changed_by=changed_by)
+        return
+    if section == "shop":
+        shop_draft = validate_shop_settings_fields(fields)
+        composition.save_shop_settings(shop_draft, changed_by=changed_by)
+        return
+    if section == "templates":
+        template = composition.get_template(_parse_positive_id(fields.get("template_id", "")))
+        if template is None:
+            raise SettingsValidationError(["القالب غير موجود."])
+        is_active = fields.get("is_active", "").strip().lower() in {"1", "true", "on", "yes"}
+        composition.set_template_active(template, is_active, changed_by=changed_by)
+        return
+    raise SettingsValidationError(["القسم المطلوب غير صالح."])
+
+
+@_login_required
+def settings_page(request: HttpRequest) -> HttpResponse:
+    forbidden = _owner_forbidden(request)
+    if forbidden is not None:
+        return forbidden
+    if request.method == "POST":
+        section = str(request.POST.get("section", "")).strip()
+        if section not in _SETTINGS_SECTIONS:
+            return _invalid_request()
+        fields = _post_fields(request, _settings_allowed_fields(section))
+        if fields is None:
+            return _invalid_request()
+        try:
+            _save_settings_section(
+                section,
+                fields,
+                changed_by=str(request.user.get_username()),
+            )
+        except SettingsValidationError as exc:
+            return render(
+                request,
+                "shop/settings.html",
+                _settings_context(errors=exc.errors),
+                status=400,
+            )
+        except _DOMAIN_ERRORS:
+            return _invalid_operation()
+        return redirect("shop:settings")
+    return render(request, "shop/settings.html", _settings_context())
+
+
+@_login_required
+def settings_cards_per_sheet(request: HttpRequest) -> HttpResponse:
+    forbidden = _owner_forbidden(request)
+    if forbidden is not None:
+        return forbidden
+    if request.method not in {"GET", "POST"}:
+        return HttpResponseNotAllowed(["GET", "POST"])
+    params = request.GET if request.method == "GET" else request.POST
+    width_raw = str(params.get("width_cm", ""))
+    height_raw = str(params.get("height_cm", ""))
+    try:
+        width_mm, height_mm = validate_card_size_cm_fields(width_raw, height_raw)
+        sheet_width_mm, sheet_height_mm, margins, gap_mm = composition.current_layout_basis()
+        capacity = preview_cards_per_sheet(
+            width_mm=width_mm,
+            height_mm=height_mm,
+            sheet_width_mm=sheet_width_mm,
+            sheet_height_mm=sheet_height_mm,
+            margins=margins,
+            gap_mm=gap_mm,
+        )
+    except SettingsValidationError as exc:
+        message = " ".join(exc.errors)
+        return JsonResponse({"ok": False, "error": message, "message": message}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "cards_per_sheet": capacity,
+            "message": f"عدد الكروت في الورقة: {capacity}",
+        }
+    )
+
+
+@_login_required
+def settings_price_example(request: HttpRequest) -> HttpResponse:
+    forbidden = _owner_forbidden(request)
+    if forbidden is not None:
+        return forbidden
+    if request.method not in {"GET", "POST"}:
+        return HttpResponseNotAllowed(["GET", "POST"])
+    params = request.GET if request.method == "GET" else request.POST
+    fields = {
+        key: str(params.get(key, ""))
+        for key in (
+            "margin_percent",
+            "rounding_step_pounds",
+            "minimum_price_pounds",
+            "deposit_percent",
+            "paper_price_pounds",
+            "sheet_count",
+        )
+    }
+    try:
+        rule = validate_price_rule_fields(fields)
+        try:
+            paper_price_piasters = parse_nonnegative_pounds_to_piasters(
+                fields["paper_price_pounds"]
+            )
+        except ValueError as exc:
+            raise SettingsValidationError(
+                ["سعر الورق يجب أن يكون رقماً غير سالب بالجنيه."]
+            ) from exc
+        sheet_raw = fields["sheet_count"].strip()
+        if not sheet_raw.isdecimal() or int(sheet_raw) <= 0:
+            raise SettingsValidationError(
+                ["عدد الأوراق يجب أن يكون عدداً صحيحاً أكبر من صفر."]
+            )
+        quote = compute_price_example(
+            rule=rule,
+            paper_price_piasters=paper_price_piasters,
+            sheet_count=int(sheet_raw),
+        )
+    except SettingsValidationError as exc:
+        message = " ".join(exc.errors)
+        return JsonResponse({"ok": False, "error": message, "message": message}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "paper_cost_display": format_piasters(quote.paper_cost_piasters),
+            "total_display": format_piasters(quote.total_piasters),
+            "deposit_display": format_piasters(quote.deposit_piasters),
+            "balance_display": format_piasters(quote.balance_piasters),
+        }
+    )
+
+
 # --- Services -----------------------------------------------------------------
 
 _SERVICE_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
@@ -1210,17 +1654,11 @@ def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
     context["service_type_label"] = (
         "رص صورة واحدة" if service_type == "single_image" else "رص صور"
     )
-    papers = [
-        {
-            "id": int(paper.pk),
-            "name": str(paper.name),
-            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
-        }
-        for paper in composition.active_paper_types()
-    ]
+    papers = _paper_choice_rows()
     if not papers:
         context["error"] = "لا توجد أنواع ورق مفعلة. يرجى إضافة نوع ورق واحد على الأقل."
     context["papers"] = papers
+    context["max_images"] = int(composition.ensure_shop_settings().max_images)
     template = (
         "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
     )
@@ -1303,28 +1741,35 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         else len(saved_paths)
     )
     image_count = len(saved_paths)
-    if image_count > 300:
-        for path in saved_paths:
-            with contextlib.suppress(OSError):
-                Path(path).unlink()
-        return _service_error(
-            request, service_type, "عدد الصور كثير جداً. الحد الأقصى 300 صورة."
-        )
-    if copies > 5000:
-        for path in saved_paths:
-            with contextlib.suppress(OSError):
-                Path(path).unlink()
-        return _service_error(
-            request, service_type, "عدد النسخ كثير جداً. الحد الأقصى 5000 نسخة."
-        )
-    if result.sheet_count > 500:
+    max_images = int(settings_row.max_images)
+    max_copies = int(settings_row.max_copies)
+    max_sheets = int(settings_row.max_sheets)
+    if image_count > max_images:
         for path in saved_paths:
             with contextlib.suppress(OSError):
                 Path(path).unlink()
         return _service_error(
             request,
             service_type,
-            "عدد الأوراق كثير جداً. الحد الأقصى 500 ورقة.",
+            f"عدد الصور كثير جداً. الحد الأقصى {max_images} صورة.",
+        )
+    if copies > max_copies:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request,
+            service_type,
+            f"عدد النسخ كثير جداً. الحد الأقصى {max_copies} نسخة.",
+        )
+    if result.sheet_count > max_sheets:
+        for path in saved_paths:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return _service_error(
+            request,
+            service_type,
+            f"عدد الأوراق كثير جداً. الحد الأقصى {max_sheets} ورقة.",
         )
 
     paper_type_id = int(request.POST.get("paper_type_id", "0"))
@@ -1414,14 +1859,8 @@ def _service_error(
         "رص صورة واحدة" if service_type == "single_image" else "رص صور"
     )
     context["error"] = message
-    context["papers"] = [
-        {
-            "id": int(paper.pk),
-            "name": str(paper.name),
-            "price_display": format_piasters(int(paper.price_per_sheet_piasters)),
-        }
-        for paper in composition.active_paper_types()
-    ]
+    context["papers"] = _paper_choice_rows()
+    context["max_images"] = int(composition.ensure_shop_settings().max_images)
     template = (
         "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
     )
@@ -1446,7 +1885,6 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     copies = int(draft["copies"])
     paper_type_id = int(draft["paper_type_id"])
     fit_mode = str(draft["fit_mode"])
-    sheet_count = int(draft["sheet_count"])
     total_piasters = int(draft["total_piasters"])
     deposit_piasters = int(draft["deposit_piasters"])
 
@@ -1459,38 +1897,23 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     if settings_row is None or sheet_size is None:
         return redirect("shop:board")
 
-    # Build imposition request for rendering
     if service_type == "single_image":
-        items = [
-            Item(
-                design_id=1,
-                width_mm=width_mm,
-                height_mm=height_mm,
-                quantity=copies,
-            )
-        ]
+        result = composition.compute_service_imposition(
+            width_mm=width_mm,
+            height_mm=height_mm,
+            quantity=copies,
+            sheet_width_mm=int(sheet_size.width_mm),
+            sheet_height_mm=int(sheet_size.height_mm),
+        )
     else:
-        items = [
-            Item(
-                design_id=i + 1,
-                width_mm=width_mm,
-                height_mm=height_mm,
-                quantity=1,
-            )
-            for i in range(len(image_paths))
-        ]
-
-    request_obj = ImpositionRequest(
-        sheet_width_mm=int(sheet_size.width_mm),
-        sheet_height_mm=int(sheet_size.height_mm),
-        items=items,
-        constraints=Constraints(
-            margins_mm=composition.get_service_margins(),
-            gap_mm=composition.get_service_gap_mm(),
-        ),
-        algorithm_version="grid-v2",
-    )
-    result = impose(request_obj)
+        result = composition.compute_service_multi_imposition(
+            image_count=len(image_paths),
+            width_mm=width_mm,
+            height_mm=height_mm,
+            sheet_width_mm=int(sheet_size.width_mm),
+            sheet_height_mm=int(sheet_size.height_mm),
+        )
+    sheet_count = int(result.sheet_count)
 
     # Build design_paths mapping design_id -> saved file path
     design_paths: dict[int, str] = {
@@ -1514,21 +1937,33 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
         collapse_sheets=(service_type == "single_image"),
     )
 
-    # Record service run
+    # Record service run and deduct tracked stock atomically.
     user_name = str(request.user.get_username()) if request.user.is_authenticated else "operator"
-    composition.create_service_run(
-        user=user_name,
-        service_type=service_type,
-        image_count=len(image_paths),
-        width_cm=int(draft["width_cm"]),
-        height_cm=int(draft["height_cm"]),
-        fit_mode=fit_mode,
-        sheet_count=sheet_count,
-        paper_type=paper_record,
-        total_piasters=total_piasters,
-        deposit_piasters=deposit_piasters,
-        file_path=str(rendered.relative_to(shop_files_dir())),
-    )
+    try:
+        with composition.atomic_block():
+            use_cases.deduct_paper_stock(paper_record, sheets=sheet_count)
+            composition.create_service_run(
+                user=user_name,
+                service_type=service_type,
+                image_count=len(image_paths),
+                width_cm=int(draft["width_cm"]),
+                height_cm=int(draft["height_cm"]),
+                fit_mode=fit_mode,
+                sheet_count=sheet_count,
+                paper_type=paper_record,
+                total_piasters=total_piasters,
+                deposit_piasters=deposit_piasters,
+                file_path=str(rendered.relative_to(shop_files_dir())),
+            )
+    except InsufficientStock as exc:
+        with contextlib.suppress(OSError):
+            Path(rendered).unlink()
+        draft_dict = cast(dict[str, object], draft)
+        return _render_service_confirm_error(request, draft_dict, str(exc))
+    except _DOMAIN_ERRORS:
+        with contextlib.suppress(OSError):
+            Path(rendered).unlink()
+        return _invalid_operation()
 
     # Clean up session draft
     request.session.pop(draft_key, None)
@@ -1543,7 +1978,66 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     context["total_piasters_display"] = format_piasters(total_piasters) + " جنيه"
     context["deposit_piasters_display"] = format_piasters(deposit_piasters) + " جنيه"
     context["copies"] = copies
+    if service_type == "single_image":
+        context["print_instruction"] = _service_print_instruction(
+            sheet_count=result.sheet_count,
+            capacity=result.per_sheet_capacity[1],
+            last_sheet_count=len(result.sheets[-1].placements),
+        )
     return render(request, "shop/service_done.html", context)
+
+
+def _service_print_instruction(
+    *,
+    sheet_count: int,
+    capacity: int,
+    last_sheet_count: int,
+) -> str:
+    if sheet_count == 1:
+        return "اطبع الصفحة الأولى مرة واحدة"
+    if last_sheet_count == capacity:
+        return f"اطبع الصفحة الأولى {sheet_count} مرات"
+    return f"اطبع الصفحة الأولى {sheet_count - 1} مرات، والصفحة الثانية مرة واحدة"
+
+
+def _render_service_confirm_error(
+    request: HttpRequest,
+    draft: dict[str, object],
+    message: str,
+) -> HttpResponse:
+    service_type = str(draft["service_type"])
+    grid = cast(dict[str, object], draft["grid"])
+    paper_type_id = int(str(draft["paper_type_id"]))
+    paper_record = composition.get_paper_type(paper_type_id)
+    image_paths = cast(list[object], draft["image_paths"])
+    copies = int(str(draft["copies"]))
+    fit_mode = str(draft["fit_mode"])
+    context = _screen_context(step=None)
+    context.update(
+        {
+            "service_type": service_type,
+            "service_type_label": (
+                "رص صورة واحدة" if service_type == "single_image" else "رص صور"
+            ),
+            "error": message,
+            "display_count": copies if service_type == "single_image" else len(image_paths),
+            "width_cm": int(str(draft["width_cm"])),
+            "height_cm": int(str(draft["height_cm"])),
+            "paper_name": str(paper_record.name) if paper_record is not None else "",
+            "fit_mode_label": (
+                "قص لتغطية المقاس" if fit_mode == "crop" else "كامل مع حواف بيضا"
+            ),
+            "grid_columns": grid["columns"],
+            "grid_rows": grid["rows"],
+            "grid_capacity": grid["capacity_per_sheet"],
+            "grid_sheets": grid["sheets_needed"],
+            "grid_last_sheet": grid["last_sheet_count"],
+            "total_piasters_display": format_piasters(int(str(draft["total_piasters"]))) + " جنيه",
+            "deposit_piasters_display": format_piasters(int(str(draft["deposit_piasters"])))
+            + " جنيه",
+        }
+    )
+    return render(request, "shop/service_confirm.html", context)
 
 
 @_login_required

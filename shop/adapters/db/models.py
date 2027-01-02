@@ -32,6 +32,7 @@ __all__ = [
     "PreviewVersion",
     "PriceRule",
     "ServiceRun",
+    "SettingChange",
     "SheetSize",
     "ShopSettings",
     "StatusEvent",
@@ -74,6 +75,8 @@ class CardSize(BaseModel):
 class PaperType(BaseModel):
     name = models.CharField(max_length=120)
     price_per_sheet_piasters = models.PositiveIntegerField()
+    stock_sheets = models.PositiveIntegerField(null=True, blank=True)
+    low_stock_threshold_sheets = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
 
 
@@ -279,6 +282,10 @@ class ShopSettings(BaseModel):
     margins = models.JSONField(default=_default_margins)
     service_margin_mm = models.PositiveIntegerField(default=4)
     service_gap_mm = models.PositiveIntegerField(default=2)
+    max_copies = models.PositiveIntegerField(default=5000)
+    max_images = models.PositiveIntegerField(default=300)
+    max_sheets = models.PositiveIntegerField(default=500)
+    max_quantity_cards = models.PositiveIntegerField(default=5000)
     default_price_rule = models.ForeignKey(
         PriceRule, on_delete=models.SET_NULL, null=True, blank=True, related_name="shop_settings"
     )
@@ -288,6 +295,20 @@ class ShopSettings(BaseModel):
         constraints: ClassVar[list[object]] = [
             models.CheckConstraint(condition=models.Q(pk=1), name="shop_settings_singleton")
         ]
+
+
+class SettingChange(BaseModel):
+    changed_at = models.DateTimeField(default=timezone.now)
+    changed_by = models.CharField(max_length=150)
+    section = models.CharField(max_length=32)
+    entity_type = models.CharField(max_length=32)
+    entity_id = models.PositiveIntegerField(null=True, blank=True)
+    field_key = models.CharField(max_length=64)
+    old_value = models.TextField(blank=True, default="")
+    new_value = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ("-changed_at", "-pk")
 
 
 class ServiceRun(BaseModel):

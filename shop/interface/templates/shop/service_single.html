@@ -55,6 +55,7 @@
           <span class="choice-row-text">
             <span class="choice-row-title">{{ paper.name }}</span>
             <span class="choice-row-meta">سعر الورقة</span>
+            {% if paper.stock_warning %}<span class="choice-row-warn">{{ paper.stock_warning }}</span>{% endif %}
           </span>
           <span class="choice-row-price">{{ paper.price_display }} جنيه</span>
         </label>

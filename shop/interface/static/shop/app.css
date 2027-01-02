@@ -987,6 +987,11 @@ img {
   color: var(--ink-muted);
 }
 
+.choice-row-warn {
+  font-size: var(--fs-xs);
+  color: var(--warn);
+}
+
 .choice-row-price {
   margin-inline-start: auto;
   font-size: 14.5px;
@@ -1306,6 +1311,98 @@ img {
 .facts strong {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* --- compatibility aliases ----------------------------------------------
+ * The settings screen still uses the pre-redesign class names. They are mapped
+ * onto the same tokens so the page sits inside the shell until its own design
+ * pass; nothing else should use them.
+ */
+
+.summary-box {
+  padding: var(--s5);
+  margin: var(--s4) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.summary-box h3 {
+  margin-bottom: var(--s3);
+  font-size: 15px;
+}
+
+.summary-box p {
+  margin: 4px 0;
+}
+
+.summary-box ul {
+  margin: 0;
+  padding-inline-start: var(--s5);
+}
+
+.paper-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 10px var(--s3);
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.paper-choice input[type="checkbox"],
+.paper-choice input[type="radio"] {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.summary-box label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.summary-box input[type="text"],
+.summary-box input[type="number"],
+.summary-box select {
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 9px var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+}
+
+.summary-box button.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-h);
+  margin-top: var(--s3);
+  padding: 0 var(--s5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.summary-box button.secondary:hover {
+  background: #f7f5ef;
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--fs-sm);
 }
 
 /* --- utilities ---------------------------------------------------------- */
