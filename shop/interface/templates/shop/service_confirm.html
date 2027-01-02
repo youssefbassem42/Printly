@@ -37,6 +37,13 @@
   </div>
 </div>
 
+{% if shape_warning %}
+<div class="alert alert-warn" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>شكل التصميم مختلف عن المقاس اللي كتبته، فالكارت هيطلع بفراغ على الجنبين بلون الخلفية. لو المقصود إن العرض والطول بالعكس، ارجع وبدّلهم.</span>
+</div>
+{% endif %}
+
 <section class="panel mt-6">
   <div class="panel-head">
     <h2 class="panel-title">تفاصيل العمل</h2>

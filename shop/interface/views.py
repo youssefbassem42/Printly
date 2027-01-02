@@ -29,6 +29,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from shop import composition
+from shop.adapters.render.cover import design_dimensions
 from shop.adapters.render.print_pdf import render_print_file
 from shop.application import use_cases
 from shop.application.formatting import (
@@ -1745,6 +1746,14 @@ def _service_layout_context(context: dict[str, object], source: dict[str, str] |
         context[key] = raw or _format_mm(default)
 
 
+def _service_shape_warning(design_path: str, width_mm: int, height_mm: int) -> bool:
+    """True when the design's shape and the size typed for it disagree."""
+    if width_mm == height_mm:
+        return False
+    design_width, design_height = design_dimensions(design_path)
+    return (design_width > design_height) != (width_mm > height_mm)
+
+
 def _service_layout_labels(
     context: dict[str, object], margins: Margins, gap_mm: float
 ) -> None:
@@ -1940,6 +1949,7 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         "height_cm": height_cm,
         "width_mm": width_mm,
         "height_mm": height_mm,
+        "shape_warning": _service_shape_warning(saved_paths[0], width_mm, height_mm),
         "copies": copies,
         "paper_type_id": paper_type_id,
         "margins": {
@@ -1967,6 +1977,7 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
     context["paper_name"] = str(paper_record.name)
     context["width_cm"] = width_cm
     context["height_cm"] = height_cm
+    context["shape_warning"] = _service_shape_warning(saved_paths[0], width_mm, height_mm)
     context["copies"] = copies
     context["image_count"] = len(saved_paths)
     context["display_count"] = copies if service_type == "single_image" else len(saved_paths)
@@ -2159,6 +2170,7 @@ def _render_service_confirm_error(
             "width_cm": int(str(draft["width_cm"])),
             "height_cm": int(str(draft["height_cm"])),
             "paper_name": str(paper_record.name) if paper_record is not None else "",
+            "shape_warning": bool(draft.get("shape_warning", False)),
             "grid_columns": grid["columns"],
             "grid_rows": grid["rows"],
             "grid_capacity": grid["capacity_per_sheet"],

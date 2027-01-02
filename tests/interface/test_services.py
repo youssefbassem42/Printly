@@ -917,3 +917,50 @@ def test_portrait_design_keeps_all_of_itself_in_a_landscape_card(tmp_path: Path)
             assert abs(strip[0] - 245) < 14, f"strip is not the design background: {strip}"
     finally:
         doc.close()
+
+
+def test_confirm_warns_when_the_design_shape_disagrees_with_the_size(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """A portrait design typed as a landscape card gets a warning before printing."""
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    portrait = _make_image(tmp_path, "portrait.png", 200, 400)
+
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(portrait),
+            "width_cm": "10",
+            "height_cm": "7",
+            "copies": "1",
+            "paper_type_id": str(paper.pk),
+        },
+    )
+    assert response.status_code == 200
+    assert "شكل التصميم مختلف عن المقاس" in response.content.decode("utf-8")
+
+
+def test_confirm_is_quiet_when_the_shapes_agree(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    portrait = _make_image(tmp_path, "portrait.png", 200, 400)
+
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(portrait),
+            "width_cm": "10",
+            "height_cm": "15",
+            "copies": "1",
+            "paper_type_id": str(paper.pk),
+        },
+    )
+    assert response.status_code == 200
+    assert "شكل التصميم مختلف عن المقاس" not in response.content.decode("utf-8")

@@ -34,6 +34,11 @@
             <input class="file-native" id="id_design_file" type="file" name="design_file" accept=".jpg,.jpeg,.png" required>
           </div>
         </div>
+        <div class="alert alert-warn field-full" role="alert" data-shape-notice hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+          <span data-shape-text></span>
+          <button class="btn btn-secondary btn-sm" type="button" data-shape-swap>بدّل المقاس</button>
+        </div>
         <div class="field">
           <label class="field-label" for="id_width_cm">العرض (سم)</label>
           <input class="input" id="id_width_cm" type="number" name="width_cm" min="1" value="10" required>
@@ -94,4 +99,57 @@
     </div>
   </section>
 </form>
+
+<script>
+  (function () {
+    var fileInput = document.getElementById("id_design_file");
+    var widthInput = document.getElementById("id_width_cm");
+    var heightInput = document.getElementById("id_height_cm");
+    var notice = document.querySelector("[data-shape-notice]");
+    var noticeText = document.querySelector("[data-shape-text]");
+    var swapButton = document.querySelector("[data-shape-swap]");
+    if (!fileInput || !widthInput || !heightInput || !notice || !noticeText || !swapButton) {
+      return;
+    }
+    function checkShape() {
+      var file = fileInput.files && fileInput.files[0];
+      var width = Number(widthInput.value);
+      var height = Number(heightInput.value);
+      if (!file || !width || !height || width === height) {
+        notice.hidden = true;
+        return;
+      }
+      var url = URL.createObjectURL(file);
+      var image = new Image();
+      image.onload = function () {
+        URL.revokeObjectURL(url);
+        var designLandscape = image.naturalWidth > image.naturalHeight;
+        var typedLandscape = width > height;
+        if (designLandscape === typedLandscape) {
+          notice.hidden = true;
+          return;
+        }
+        noticeText.textContent =
+          "شكل التصميم " + (designLandscape ? "عرضي" : "طولي") +
+          " والمقاس اللي كتبته " + (typedLandscape ? "عرضي" : "طولي") +
+          ". لو قصدك تقلبه، اضغط بدّل المقاس.";
+        notice.hidden = false;
+      };
+      image.onerror = function () {
+        URL.revokeObjectURL(url);
+        notice.hidden = true;
+      };
+      image.src = url;
+    }
+    fileInput.addEventListener("change", checkShape);
+    widthInput.addEventListener("input", checkShape);
+    heightInput.addEventListener("input", checkShape);
+    swapButton.addEventListener("click", function () {
+      var width = widthInput.value;
+      widthInput.value = heightInput.value;
+      heightInput.value = width;
+      checkShape();
+    });
+  })();
+</script>
 {% endblock %}

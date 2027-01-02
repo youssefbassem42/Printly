@@ -41,6 +41,15 @@ def cover_clip_rect(
 _MAX_PAGE_PT = 14000.0
 
 
+def design_dimensions(path: str | Path) -> tuple[float, float]:
+    """Width and height of a design file in its own units; only their ratio matters."""
+    source = CoverSource(path)
+    try:
+        return source.width, source.height
+    finally:
+        source.close()
+
+
 class CoverSource:
     """A design file opened once and drawn into as many boxes as it needs.
 
