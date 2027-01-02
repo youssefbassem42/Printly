@@ -1,4 +1,4 @@
-"""Cover-fit drawing: the design fills its box exactly, overflow cropped, never stretched."""
+"""Draw a design so it fills its box exactly: same shape, no crop, no white band, no stretch."""
 
 from __future__ import annotations
 
@@ -65,6 +65,7 @@ class CoverSource:
                 raise ValueError(f"design has an empty page: {self.path}")
             self.width = float(page.rect.width)
             self.height = float(page.rect.height)
+            self.background = self._sample_background()
         except Exception:
             self._doc.close()
             raise
@@ -87,17 +88,54 @@ class CoverSource:
         page.insert_image(page.rect, filename=path)
         return document
 
+    def _sample_background(self) -> tuple[float, float, float]:
+        """The design's own background colour.
+
+        Used to fill the strip left over when the design's shape is not the card's
+        shape, so the card never shows blank paper. The most common colour in the
+        artwork is its background, which is what the strip should continue.
+        """
+        page = self._doc[0]
+        zoom = 120.0 / max(self.width, self.height)
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+        try:
+            ratio, colour = pixmap.color_topusage()
+        except (RuntimeError, ValueError):
+            ratio, colour = 0.0, None
+        if colour is None or ratio <= 0:
+            colour = pixmap.pixel(1, 1)
+        channels = list(colour)[:3]
+        while len(channels) < 3:
+            channels.append(0)
+        return (channels[0] / 255, channels[1] / 255, channels[2] / 255)
+
     def draw(self, page: fitz.Page, rect: fitz.Rect, rotated: bool = False) -> None:
-        """Fill ``rect`` (in points) with the design, cropping whatever overflows."""
-        if rotated:
-            clip = cover_clip_rect(self.width, self.height, rect.height, rect.width)
-        else:
-            clip = cover_clip_rect(self.width, self.height, rect.width, rect.height)
+        """Place the whole design in the card at its own shape, and keep the card full.
+
+        The design is scaled to the size it was given without cropping it or changing
+        its shape. Where the two shapes differ, the leftover strip is filled with the
+        design's own background colour, so the card shows no blank paper.
+        """
+        shown_width = self.height if rotated else self.width
+        shown_height = self.width if rotated else self.height
+        scale = min(rect.width / shown_width, rect.height / shown_height)
+        draw_width = shown_width * scale
+        draw_height = shown_height * scale
+        leftover = abs(draw_width - rect.width) > 0.01 or abs(draw_height - rect.height) > 0.01
+        if leftover:
+            page.draw_rect(rect, color=None, fill=self.background, width=0, overlay=True)
+        centre_x = (rect.x0 + rect.x1) / 2
+        centre_y = (rect.y0 + rect.y1) / 2
+        inner = fitz.Rect(
+            centre_x - draw_width / 2,
+            centre_y - draw_height / 2,
+            centre_x + draw_width / 2,
+            centre_y + draw_height / 2,
+        )
         page.show_pdf_page(
-            rect,
+            inner,
             self._doc,
             0,
-            clip=clip,
             rotate=90 if rotated else 0,
             keep_proportion=False,
         )

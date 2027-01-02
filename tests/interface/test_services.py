@@ -868,3 +868,52 @@ def test_15x10_cards_fill_exactly_nine_per_sheet(
         _assert_gaps_blank(page, placements)
     finally:
         doc.close()
+
+
+def test_portrait_design_keeps_all_of_itself_in_a_landscape_card(tmp_path: Path) -> None:
+    """His wedding card: a 466 x 658 design in a 150 x 100 card loses nothing.
+
+    The whole artwork is placed at its own shape, and the strip beside it takes the
+    design's background colour, so the card is the size he typed with no crop.
+    """
+    design = tmp_path / "portrait.pdf"
+    doc = fitz.open()
+    page = doc.new_page(width=466, height=658)
+    page.draw_rect(page.rect, color=None, fill=(0.96, 0.94, 0.92))
+    page.draw_rect(fitz.Rect(0, 0, 466, 40), color=None, fill=(1, 0, 0))
+    page.draw_rect(fitz.Rect(0, 618, 466, 658), color=None, fill=(0, 0, 1))
+    doc.save(str(design))
+    doc.close()
+
+    result = impose(
+        ImpositionRequest(
+            sheet_width_mm=480,
+            sheet_height_mm=330,
+            items=[Item(design_id=1, width_mm=150, height_mm=100, quantity=1)],
+            constraints=Constraints(margins_mm=Margins(4, 4, 4, 4), gap_mm=2),
+            algorithm_version="grid-v2",
+        ),
+    )
+    out = tmp_path / "out.pdf"
+    render_print_file(result, str(out), 480, 330, design_paths={1: str(design)})
+
+    doc = fitz.open(str(out))
+    try:
+        page = doc[0]
+        pixmap = _page_pixmap(page)
+        scale = 150 / 25.4
+
+        def colour(x_mm: float, y_mm: float) -> tuple[int, ...]:
+            return tuple(pixmap.pixel(int(x_mm * scale), int(y_mm * scale)))
+
+        top = colour(79, 5.5)
+        bottom = colour(79, 102.5)
+        assert top[0] > 200 and top[1] < 80, f"the design's top edge is missing: {top}"
+        assert bottom[2] > 200 and bottom[0] < 80, f"the design's bottom edge is missing: {bottom}"
+
+        for x_mm in (10.0, 145.0):
+            strip = colour(x_mm, 50)
+            assert strip != (255, 255, 255), f"blank paper inside the card at {x_mm} mm"
+            assert abs(strip[0] - 245) < 14, f"strip is not the design background: {strip}"
+    finally:
+        doc.close()
