@@ -1,8 +1,13 @@
 {% extends "shop/base.html" %}
 {% block title %}اختر القالب{% endblock %}
+{% block crumb %}اختر القالب{% endblock %}
 {% block content %}
-<h1>اختر قالب التصميم</h1>
-<p>نوع الكارت: {{ card_type }}</p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">اختر قالب التصميم</h1>
+    <p class="page-sub">نوع الكارت: {{ card_type_label }}</p>
+  </div>
+</div>
 {% if templates %}
 <form method="post" action="{% url 'shop:select_template' %}">
   {% csrf_token %}
@@ -13,7 +18,13 @@
   </div>
 </form>
 {% else %}
-<p class="error">لا توجد قوالب نشطة لهذا النوع من الكارت.</p>
-<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+<section class="panel">
+  <div class="empty">
+    <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
+    <span class="empty-title">لا توجد قوالب نشطة لهذا النوع من الكارت</span>
+    <span class="empty-text">فعّل قالباً واحداً على الأقل لهذا النوع، ثم أعد المحاولة.</span>
+    <a class="btn btn-secondary btn-sm mt-4" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+  </div>
+</section>
 {% endif %}
 {% endblock %}

@@ -7,6 +7,7 @@ and render templates. No business rule and no ORM query lives here.
 from __future__ import annotations
 
 import contextlib
+import re
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,7 @@ from typing import TypedDict, cast
 
 import fitz
 from django.conf import settings as django_settings
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.http import (
     Http404,
@@ -30,7 +32,9 @@ from shop.adapters.render.print_pdf import render_print_file
 from shop.application import use_cases
 from shop.application.formatting import (
     card_type_label,
+    format_arabic_date,
     format_piasters,
+    order_status_label,
     parse_pounds_to_piasters,
 )
 from shop.application.print_quality import print_resolution_warning
@@ -166,6 +170,17 @@ def _order_or_404(order_id: int) -> Order:
     return order
 
 
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def _display_card_value(value: str) -> str:
+    """Show an ISO date typed on the card-data screen the way the rest of the UI shows dates."""
+    match = _ISO_DATE.match(value.strip())
+    if match is None:
+        return value
+    return format_arabic_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
 def _order_customer_name(order: Order) -> str:
     customer = composition.get_customer(order.customer_id)
     return str(customer.name) if customer is not None else ""
@@ -178,12 +193,14 @@ def _screen_context(
     customer_name: str = "",
     back_url: str | None = None,
 ) -> dict[str, object]:
+    settings_row = composition.get_shop_settings()
     return {
         "step": step,
         "order_id": order_id,
         "order_number": str(order_id) if order_id is not None else "—",
         "customer_name": customer_name or "—",
         "back_url": back_url,
+        "shop_name": str(settings_row.shop_name) if settings_row is not None else "المطبعة",
     }
 
 
@@ -302,6 +319,7 @@ def select_template(request: HttpRequest) -> HttpResponse:
         {"id": int(t.pk), "name": str(t.name)} for t in templates
     ]
     context["card_type"] = card_type
+    context["card_type_label"] = card_type_label(card_type)
     return render(request, "shop/select_template.html", context)
 
 
@@ -548,7 +566,10 @@ def confirm(request: HttpRequest) -> HttpResponse:
         back_url=reverse("shop:card_data"),
     )
     context["card_items"] = [
-        {"label": field.label, "value": card_data_values.get(field.name, "")}
+        {
+            "label": field.label,
+            "value": _display_card_value(card_data_values.get(field.name, "")),
+        }
         for field in fields_for_display
     ]
     return render(request, "shop/confirm.html", context)
@@ -1135,12 +1156,12 @@ def _format_arabic_datetime(value) -> str:
     if value is None:
         return ""
     local = timezone.localtime(value)
-    month = _ARABIC_MONTHS[local.month - 1]
     hour = local.hour % 12
     if hour == 0:
         hour = 12
     period = "ص" if local.hour < 12 else "م"
-    return f"{local.day} {month} {local.year}، {hour}:{local.minute:02d} {period}"
+    date_text = format_arabic_date(local.year, local.month, local.day)
+    return f"{date_text}، {hour}:{local.minute:02d} {period}"
 
 
 # --- Services -----------------------------------------------------------------
@@ -1154,7 +1175,13 @@ def board(request: HttpRequest) -> HttpResponse:
     orders = composition.get_recent_orders()
     for order in orders:
         order.created_at_ar = _format_arabic_datetime(order.created_at)
+        order.status_label = order_status_label(str(order.status))
+        order.card_type_label = card_type_label(str(order.card_type))
     runs = composition.service_runs()
+    operator_names = {
+        str(user.get_username()): (user.get_full_name().strip() or "المشغّل")
+        for user in get_user_model().objects.all()
+    }
     formatted_runs = []
     for run in runs:
         formatted_runs.append(
@@ -1163,6 +1190,7 @@ def board(request: HttpRequest) -> HttpResponse:
                 "created_at_ar": _format_arabic_datetime(run.created_at),
                 "total_piasters_display": format_piasters(int(run.total_piasters)) + " جنيه",
                 "deposit_piasters_display": format_piasters(int(run.deposit_piasters)) + " جنيه",
+                "user_display": operator_names.get(str(run.user), "المشغّل"),
             }
         )
     context = _screen_context(step=None)

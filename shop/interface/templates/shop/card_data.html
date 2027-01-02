@@ -1,33 +1,67 @@
 {% extends "shop/base.html" %}
 {% block title %}بيانات الكارت{% endblock %}
+{% block crumb %}بيانات الكارت{% endblock %}
 {% block content %}
-<h1>بيانات الكارت</h1>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">بيانات الكارت</h1>
+    <p class="page-sub">تظهر هذه البيانات على التصميم كما تُكتب هنا.</p>
+  </div>
+</div>
 {% if design_upload %}
 <form method="post" action="{% url 'shop:design_upload' %}" enctype="multipart/form-data">
   {% csrf_token %}
-  <label for="id_design_file">ملف التصميم (PDF أو PNG أو JPG)</label>
-  <input id="id_design_file" type="file" name="design_file" accept=".pdf,.png,.jpg,.jpeg" required>
-  <label for="id_width_mm">العرض (مم)</label>
-  <input id="id_width_mm" type="number" name="width_mm" min="1" value="{{ width_value }}" required>
-  <label for="id_height_mm">الارتفاع (مم)</label>
-  <input id="id_height_mm" type="number" name="height_mm" min="1" value="{{ height_value }}" required>
-  <p class="secondary">للملفات PDF يُقرأ المقاس تلقائياً من الصفحة. بالنسبة إلى PNG أو JPG، يُرجى إدخال العرض والارتفاع بالملم.</p>
-  <button class="primary" type="submit">التالي</button>
+  <section class="panel">
+    <div class="panel-body">
+      <div class="form-grid">
+        <div class="field field-full">
+          <label class="field-label" for="id_design_file">ملف التصميم <span class="req">(PDF أو PNG أو JPG)</span></label>
+          <div class="file-field" data-file-field>
+            <label class="file-field-button" for="id_design_file">اختيار ملف</label>
+            <span class="file-field-name" data-file-name>لم يتم اختيار ملف</span>
+            <input class="file-native" id="id_design_file" type="file" name="design_file" accept=".pdf,.png,.jpg,.jpeg" required>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_width_mm">العرض (مم)</label>
+          <input class="input" id="id_width_mm" type="number" name="width_mm" min="1" value="{{ width_value }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_height_mm">الارتفاع (مم)</label>
+          <input class="input" id="id_height_mm" type="number" name="height_mm" min="1" value="{{ height_value }}" required>
+        </div>
+      </div>
+      <p class="field-hint">لملفات PDF يُقرأ المقاس تلقائياً من الصفحة. أما PNG وJPG فتحتاج إدخال العرض والارتفاع بالملم.</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">التالي</button>
+      </div>
+    </div>
+  </section>
 </form>
 {% else %}
 <form method="post" action="{% url 'shop:card_data' %}">
   {% csrf_token %}
-  {% for field in fields %}
-  <label for="id_{{ field.name }}">{{ field.label }}{% if field.required %}*{% endif %}</label>
-  {% if field.field_type == "date" %}
-  <input id="id_{{ field.name }}" type="date" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
-  {% elif field.field_type == "phone" %}
-  <input id="id_{{ field.name }}" type="tel" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
-  {% else %}
-  <input id="id_{{ field.name }}" type="text" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
-  {% endif %}
-  {% endfor %}
-  <button class="primary" type="submit">التالي</button>
+  <section class="panel">
+    <div class="panel-body">
+      <div class="form-grid">
+        {% for field in fields %}
+        <div class="field">
+          <label class="field-label" for="id_{{ field.name }}">{{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}</label>
+          {% if field.field_type == "date" %}
+          <input class="input" id="id_{{ field.name }}" type="date" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
+          {% elif field.field_type == "phone" %}
+          <input class="input" id="id_{{ field.name }}" type="tel" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
+          {% else %}
+          <input class="input" id="id_{{ field.name }}" type="text" name="{{ field.name }}" value="{{ field.value }}"{% if field.required %} required{% endif %}>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">التالي</button>
+      </div>
+    </div>
+  </section>
 </form>
 {% endif %}
 {% endblock %}

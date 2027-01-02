@@ -1,19 +1,46 @@
 {% extends "shop/base.html" %}
 {% block title %}الاستلام{% endblock %}
+{% block crumb %}الاستلام{% endblock %}
 {% block content %}
-<h1>الاستلام</h1>
-<div class="summary-box">
-  <p>الإجمالي: <span class="amount">{{ total_display }} جنيه</span></p>
-  <p>المدفوع: {{ paid_display }} جنيه</p>
-  <p>المتبقي: {{ balance_display }} جنيه</p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">الاستلام</h1>
+    <p class="page-sub">الطلب جاهز. سجّل الاستلام بعد تحصيل المتبقي.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{% url 'shop:invoice' order_id %}">
+      <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>
+      <span>تنزيل الفاتورة (PDF)</span>
+    </a>
+  </div>
 </div>
-<a class="download-link" href="{% url 'shop:invoice' order_id %}">تنزيل الفاتورة (PDF)</a>
+
+<div class="stat-row">
+  <div class="stat">
+    <div class="stat-label">الإجمالي</div>
+    <div class="stat-value">{{ total_display }} <span class="unit">جنيه</span></div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">المدفوع</div>
+    <div class="stat-value">{{ paid_display }} <span class="unit">جنيه</span></div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">المتبقي</div>
+    <div class="stat-value">{{ balance_display }} <span class="unit">جنيه</span></div>
+  </div>
+</div>
+
 {% if delivered %}
-<p class="done">تم تسليم الطلب للعميل.</p>
+<div class="alert alert-ok mt-6" role="status">
+  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+  <span>تم تسليم الطلب للعميل.</span>
+</div>
 {% else %}
 <form method="post" action="{% url 'shop:mark_delivered' order_id %}">
   {% csrf_token %}
-  <button class="primary" type="submit">العميل استلم</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">العميل استلم</button>
+  </div>
 </form>
 {% endif %}
 {% endblock %}

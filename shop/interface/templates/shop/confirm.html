@@ -1,11 +1,21 @@
 {% extends "shop/base.html" %}
 {% block title %}تأكيد ما سيُطبع{% endblock %}
+{% block crumb %}تأكيد ما سيُطبع{% endblock %}
 {% block content %}
-<h1>تأكيد ما سيُطبع</h1>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">تأكيد ما سيُطبع</h1>
+    <p class="page-sub">اقرأ البيانات على العميل وتأكد منها قبل المتابعة.</p>
+  </div>
+</div>
 {% if design_upload %}
-<p class="done">{{ design_size_text }}</p>
+<section class="panel">
+  <div class="panel-body">
+    <div class="callout">{{ design_size_text }}</div>
+  </div>
+</section>
 {% else %}
-<div class="card-preview">
+<div class="card-mock">
   {% for item in card_items %}
   <div class="field">
     <div class="label">{{ item.label }}</div>
@@ -16,6 +26,8 @@
 {% endif %}
 <form method="post" action="{% url 'shop:confirm' %}">
   {% csrf_token %}
-  <button class="primary" type="submit">العميل قرأ ووافق</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">العميل قرأ ووافق</button>
+  </div>
 </form>
 {% endblock %}

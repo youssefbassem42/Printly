@@ -1,41 +1,86 @@
 {% extends "shop/base.html" %}
 {% block title %}{{ service_type_label }}{% endblock %}
+{% block crumb %}{{ service_type_label }}{% endblock %}
 {% block content %}
-<h1>{{ service_type_label }}</h1>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">{{ service_type_label }}</h1>
+    <p class="page-sub">صورة واحدة تُكرّر بعدد النسخ على ورقة واحدة.</p>
+  </div>
+</div>
 {% if error %}
-<p class="error">{{ error }}</p>
+<div class="alert alert-error" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>{{ error }}</span>
+</div>
 {% endif %}
 {% if not papers %}
-<p class="error">لا توجد أنواع ورق متاحة. يرجى التواصل مع صاحب المطبع لتفعيل أنواع الورق.</p>
+<div class="alert alert-warn mt-4" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>لا توجد أنواع ورق متاحة. يرجى التواصل مع صاحب المطبع لتفعيل أنواع الورق.</span>
+</div>
 {% endif %}
 <form method="post" action="{% url 'shop:service_single' %}" enctype="multipart/form-data">
   {% csrf_token %}
-  <label for="id_design_file">صورة التصميم (JPG أو PNG)</label>
-  <input id="id_design_file" type="file" name="design_file" accept=".jpg,.jpeg,.png" required>
-  <label for="id_width_cm">العرض (سم)</label>
-  <input id="id_width_cm" type="number" name="width_cm" min="1" value="10" required>
-  <label for="id_height_cm">الارتفاع (سم)</label>
-  <input id="id_height_cm" type="number" name="height_cm" min="1" value="7" required>
-  <label for="id_copies">عدد النسخ</label>
-  <input id="id_copies" type="number" name="copies" min="1" value="1" required>
-  <label for="id_paper_type_id">نوع الورق</label>
-  <div class="paper-list">
-    {% for paper in papers %}
-    <label class="paper-choice" for="id_paper_{{ paper.id }}">
-      <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
-      <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
-    </label>
-    {% endfor %}
-  </div>
-  <label>وضع الملاءمة</label>
-  <div style="margin: 8px 0;">
-    <label style="display: block; margin: 4px 0;">
-      <input type="radio" name="fit_mode" value="crop"> قص لتغطية المقاس
-    </label>
-    <label style="display: block; margin: 4px 0;">
-      <input type="radio" name="fit_mode" value="fit" checked> كامل مع حواف بيضا
-    </label>
-  </div>
-  <button class="primary" type="submit">احسب السعر وأظهر الملخص</button>
+  <section class="panel mt-5">
+    <div class="panel-body">
+      <div class="form-grid">
+        <div class="field field-full">
+          <label class="field-label" for="id_design_file">صورة التصميم <span class="req">(JPG أو PNG)</span></label>
+          <div class="file-field" data-file-field>
+            <label class="file-field-button" for="id_design_file">اختيار ملف</label>
+            <span class="file-field-name" data-file-name>لم يتم اختيار ملف</span>
+            <input class="file-native" id="id_design_file" type="file" name="design_file" accept=".jpg,.jpeg,.png" required>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_width_cm">العرض (سم)</label>
+          <input class="input" id="id_width_cm" type="number" name="width_cm" min="1" value="10" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_height_cm">الارتفاع (سم)</label>
+          <input class="input" id="id_height_cm" type="number" name="height_cm" min="1" value="7" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_copies">عدد النسخ</label>
+          <input class="input" id="id_copies" type="number" name="copies" min="1" value="1" required>
+        </div>
+      </div>
+
+      <h2 class="section-title mt-6">نوع الورق</h2>
+      <div class="choice-list mt-4">
+        {% for paper in papers %}
+        <label class="choice-row" for="id_paper_{{ paper.id }}">
+          <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
+          <span class="choice-row-text">
+            <span class="choice-row-title">{{ paper.name }}</span>
+            <span class="choice-row-meta">سعر الورقة</span>
+          </span>
+          <span class="choice-row-price">{{ paper.price_display }} جنيه</span>
+        </label>
+        {% endfor %}
+      </div>
+
+      <h2 class="section-title mt-6">وضع الملاءمة</h2>
+      <div class="choice-inline mt-4">
+        <label class="choice-row">
+          <input type="radio" name="fit_mode" value="crop">
+          <span class="choice-row-text">
+            <span class="choice-row-title">قص لتغطية المقاس</span>
+          </span>
+        </label>
+        <label class="choice-row">
+          <input type="radio" name="fit_mode" value="fit" checked>
+          <span class="choice-row-text">
+            <span class="choice-row-title">كامل مع حواف بيضا</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">احسب السعر وأظهر الملخص</button>
+      </div>
+    </div>
+  </section>
 </form>
 {% endblock %}

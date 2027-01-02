@@ -12,7 +12,11 @@ import fitz
 
 from shop.adapters.db.models import ShopSettings
 from shop.adapters.render.arabic import insert_rtl_html
-from shop.application.formatting import card_type_label, format_piasters
+from shop.application.formatting import (
+    card_type_label,
+    format_arabic_date,
+    format_piasters,
+)
 from shop.application.use_cases import balance_from_payments
 
 # Order and payment rows are untyped at this adapter boundary; Any is confined here.
@@ -20,22 +24,6 @@ _FIXED_PDF_DATE = "D:20000101000000Z"
 _PAGE_WIDTH_PT = 595
 _PAGE_HEIGHT_PT = 842
 _PAYMENT_KIND_ARABIC = {"deposit": "عربون", "payment": "دفعة", "balance": "رصيد"}
-
-
-_ARABIC_MONTHS = (
-    "يناير",
-    "فبراير",
-    "مارس",
-    "أبريل",
-    "مايو",
-    "يونيو",
-    "يوليو",
-    "أغسطس",
-    "سبتمبر",
-    "أكتوبر",
-    "نوفمبر",
-    "ديسمبر",
-)
 
 
 def _invoice_date_text(
@@ -62,8 +50,18 @@ def _invoice_date_text(
             )
         else:
             return ""
-    month = _ARABIC_MONTHS[value.month - 1]
-    return f"{value.day} {month} {value.year}"
+    return format_arabic_date(value.year, value.month, value.day)
+
+
+def _payment_date_text(paid_at: object) -> str:
+    from django.utils import timezone
+
+    if isinstance(paid_at, datetime):
+        local = timezone.localtime(paid_at)
+        return format_arabic_date(local.year, local.month, local.day)
+    if isinstance(paid_at, date):
+        return format_arabic_date(paid_at.year, paid_at.month, paid_at.day)
+    return str(paid_at)
 
 
 def _payment_rows(payments: list[Any]) -> str:
@@ -73,8 +71,7 @@ def _payment_rows(payments: list[Any]) -> str:
     for payment in payments:
         kind = str(payment.kind)
         kind_label = _PAYMENT_KIND_ARABIC.get(kind, kind)
-        paid_at = payment.paid_at
-        paid_date = paid_at.date().isoformat() if isinstance(paid_at, datetime) else str(paid_at)
+        paid_date = _payment_date_text(payment.paid_at)
         amount = format_piasters(int(payment.amount_piasters))
         rows.append(
             "<tr>"

@@ -1,30 +1,73 @@
 {% extends "shop/base.html" %}
 {% block title %}الطباعة{% endblock %}
+{% block crumb %}الطباعة{% endblock %}
 {% block content %}
-<h1>الطباعة</h1>
-<p>اطبع بالحجم الفعلي 100% ولا تستخدم خيار الملاءمة للصفحة.</p>
-{% if print_warning %}<p class="error" role="alert">{{ print_warning }}</p>{% endif %}
-<div class="summary-box">
-  <p>نوع الورق: {{ paper_name }}</p>
-  <p data-sheet-count="{{ sheet_count }}">عدد الأوراق: {{ sheet_count }}</p>
-  <p data-capacity="{{ per_sheet_capacity }}">السعة لكل ورقة: {{ per_sheet_capacity }}</p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">الطباعة</h1>
+    <p class="page-sub">الملف جاهز. اطبع بالحجم الفعلي 100% ولا تستخدم خيار الملاءمة للصفحة.</p>
+  </div>
 </div>
-<p class="done" role="status">{{ print_instruction }}</p>
-{% if print_error %}<p class="error" role="alert">{{ print_error }}</p>{% endif %}
-{% if print_success %}<p class="done" role="status">{{ print_sent_message }}</p>{% endif %}
+
+{% if print_warning %}
+<div class="alert alert-warn" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span class="alert-title">{{ print_warning }}</span>
+</div>
+{% endif %}
+
+<div class="callout" role="status">{{ print_instruction }}</div>
+
+<section class="panel mt-5">
+  <div class="panel-head">
+    <h2 class="panel-title">بيانات الطباعة</h2>
+  </div>
+  <div class="panel-body">
+    <div class="facts">
+      <p>نوع الورق: {{ paper_name }}</p>
+      <p data-sheet-count="{{ sheet_count }}">عدد الأوراق: {{ sheet_count }}</p>
+      <p data-capacity="{{ per_sheet_capacity }}">السعة لكل ورقة: {{ per_sheet_capacity }}</p>
+    </div>
+  </div>
+</section>
+
+{% if print_error %}
+<div class="alert alert-error mt-5" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span>{{ print_error }}</span>
+</div>
+{% endif %}
+{% if print_success %}
+<div class="alert alert-ok mt-5" role="status">
+  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+  <span>{{ print_sent_message }}</span>
+</div>
+{% endif %}
+
 {% if print_file_available %}
-<a class="download-link" href="{% url 'shop:print_file' order_id %}">تنزيل ملف الطباعة</a>
-{% if printing_available %}
-<form method="post" action="{% url 'shop:print_to_printer' order_id %}">
-  {% csrf_token %}
-  <button class="secondary" type="submit">طباعة على الطابعة الافتراضية</button>
-</form>
-{% else %}
-<p>{{ print_unavailable_message }}</p>
+<div class="row mt-6">
+  <a class="btn btn-secondary" href="{% url 'shop:print_file' order_id %}">
+    <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+    <span>تنزيل ملف الطباعة</span>
+  </a>
+  {% if printing_available %}
+  <form method="post" action="{% url 'shop:print_to_printer' order_id %}">
+    {% csrf_token %}
+    <button class="btn btn-secondary" type="submit">
+      <svg class="icon" aria-hidden="true"><use href="#i-printer"></use></svg>
+      <span>طباعة على الطابعة الافتراضية</span>
+    </button>
+  </form>
+  {% else %}
+  <span class="small muted">{{ print_unavailable_message }}</span>
+  {% endif %}
+</div>
 {% endif %}
-{% endif %}
+
 <form method="post" action="{% url 'shop:mark_ready' order_id %}">
   {% csrf_token %}
-  <button class="primary" type="submit">تمت الطباعة</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">تمت الطباعة</button>
+  </div>
 </form>
 {% endblock %}

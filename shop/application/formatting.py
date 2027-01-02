@@ -11,8 +11,43 @@ _CARD_TYPE_LABELS: dict[str, str] = {
 }
 
 
+ARABIC_MONTHS: tuple[str, ...] = (
+    "يناير",
+    "فبراير",
+    "مارس",
+    "أبريل",
+    "مايو",
+    "يونيو",
+    "يوليو",
+    "أغسطس",
+    "سبتمبر",
+    "أكتوبر",
+    "نوفمبر",
+    "ديسمبر",
+)
+
+_ORDER_STATUS_LABELS: dict[str, str] = {
+    "draft": "مسودة",
+    "preview": "معاينة",
+    "revision": "تعديل",
+    "approved": "معتمد",
+    "in_production": "قيد الطباعة",
+    "ready": "جاهز",
+    "delivered": "تم التسليم",
+    "canceled": "ملغي",
+}
+
+
 def card_type_label(card_type: str) -> str:
     return _CARD_TYPE_LABELS.get(card_type, card_type)
+
+
+def order_status_label(status: str) -> str:
+    return _ORDER_STATUS_LABELS.get(status, status)
+
+
+def format_arabic_date(year: int, month: int, day: int) -> str:
+    return f"{day} {ARABIC_MONTHS[month - 1]} {year}"
 
 
 def format_piasters(amount_piasters: int) -> str:

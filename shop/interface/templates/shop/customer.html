@@ -1,19 +1,39 @@
 {% extends "shop/base.html" %}
 {% block title %}بيانات العميل{% endblock %}
+{% block crumb %}بيانات العميل{% endblock %}
 {% block content %}
-<h1>بيانات العميل</h1>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">بيانات العميل</h1>
+    <p class="page-sub">الاسم والهاتف يُسجّلان على الطلب ويظهران في الفاتورة.</p>
+  </div>
+</div>
 <form method="post" action="{% url 'shop:customer' %}">
   {% csrf_token %}
-  <label for="id_name">اسم العميل</label>
-  <input id="id_name" type="text" name="name" value="{{ name_value }}" required>
-  <label for="id_phone">رقم الهاتف</label>
-  <input id="id_phone" type="text" name="phone" value="{{ phone_value }}" required>
-  <label for="id_religion">الدين (لأفراح وجنائز فقط)</label>
-  <select id="id_religion" name="religion">
-    <option value="">— اختر —</option>
-    <option value="muslim" {% if religion_value == "muslim" %}selected{% endif %}>مسلم</option>
-    <option value="christian" {% if religion_value == "christian" %}selected{% endif %}>مسيحي</option>
-  </select>
-  <button class="primary" type="submit">التالي</button>
+  <section class="panel">
+    <div class="panel-body">
+      <div class="form-grid">
+        <div class="field">
+          <label class="field-label" for="id_name">اسم العميل <span class="req">*</span></label>
+          <input class="input" id="id_name" type="text" name="name" value="{{ name_value }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_phone">رقم الهاتف <span class="req">*</span></label>
+          <input class="input" id="id_phone" type="text" name="phone" value="{{ phone_value }}" required>
+        </div>
+        <div class="field field-full">
+          <label class="field-label" for="id_religion">الدين <span class="req">(لأفراح وجنائز فقط)</span></label>
+          <select class="select" id="id_religion" name="religion">
+            <option value="">— اختر —</option>
+            <option value="muslim" {% if religion_value == "muslim" %}selected{% endif %}>مسلم</option>
+            <option value="christian" {% if religion_value == "christian" %}selected{% endif %}>مسيحي</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">التالي</button>
+      </div>
+    </div>
+  </section>
 </form>
 {% endblock %}

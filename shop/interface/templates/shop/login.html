@@ -1,75 +1,53 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>دخول المشغل</title>
-  <style>
-    body {
-      margin: 0;
-      background: #f3f4f6;
-      color: #111827;
-      font-family: Tahoma, "Segoe UI", Arial, sans-serif;
-      font-size: 18px;
-      line-height: 1.6;
-    }
-    main {
-      max-width: 460px;
-      margin: 80px auto;
-      background: #ffffff;
-      border: 1px solid #9ca3af;
-      border-radius: 14px;
-      padding: 28px;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-    }
-    h1 { margin-top: 0; }
-    label { display: block; margin: 14px 0 6px; font-weight: 600; }
-    input {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 12px;
-      font: inherit;
-      border: 1px solid #9ca3af;
-      border-radius: 8px;
-    }
-    button {
-      width: 100%;
-      margin-top: 22px;
-      min-height: 56px;
-      border: 0;
-      border-radius: 10px;
-      background: #047857;
-      color: #ffffff;
-      font: inherit;
-      font-size: 20px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .error { color: #b91c1c; font-weight: 700; }
-    .demo-banner {
-      background: #b91c1c;
-      color: #ffffff;
-      text-align: center;
-      font-weight: 700;
-      padding: 10px 16px;
-    }
-  </style>
+  <title>دخول المشغّل</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%231e5b45'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{% static 'shop/app.css' %}">
 </head>
 <body>
-  {% if shop_demo_banner %}
-  <div class="demo-banner" role="status">{{ shop_demo_banner_text }}</div>
-  {% endif %}
+  {% if shop_demo_banner %}<div class="demo-banner" role="status">{{ shop_demo_banner_text }}</div>{% endif %}
   <main>
-    <h1>دخول المشغل</h1>
-    {% if form.errors %}<p class="error">بيانات الدخول غير صحيحة (AUTH).</p>{% endif %}
-    <form method="post" action="{% url 'shop:login' %}">
-      {% csrf_token %}
-      <label for="id_username">اسم المستخدم</label>
-      {{ form.username }}
-      <label for="id_password">كلمة المرور</label>
-      {{ form.password }}
-      <button class="primary" type="submit">دخول</button>
-    </form>
+  <div class="auth-main">
+    <div class="auth-brand">
+      <span class="brand-mark" aria-hidden="true">م</span>
+      <span class="brand-text">
+        <span class="brand-name">{{ shop_name|default:"المطبعة" }}</span>
+        <span class="brand-sub">نظام التشغيل</span>
+      </span>
+    </div>
+
+    <section class="panel auth-card">
+      <h1 class="auth-title">دخول المشغّل</h1>
+      <p class="auth-sub">سجّل الدخول للوصول إلى الطلبات والطباعة.</p>
+
+      {% if form.errors %}
+      <div class="alert alert-error" role="alert">
+        <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+        <span>بيانات الدخول غير صحيحة (AUTH).</span>
+      </div>
+      <div class="divider"></div>
+      {% endif %}
+
+      <form method="post" action="{% url 'shop:login' %}">
+        {% csrf_token %}
+        <div class="field">
+          <label class="field-label" for="id_username">اسم المستخدم</label>
+          {{ form.username }}
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_password">كلمة المرور</label>
+          {{ form.password }}
+        </div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit">دخول</button>
+      </form>
+    </section>
+
+    <p class="auth-foot">البيانات محفوظة على جهاز المطبعة.</p>
+  </div>
   </main>
+  {% include "shop/_icons.html" %}
 </body>
 </html>

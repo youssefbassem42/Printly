@@ -1,29 +1,59 @@
 {% extends "shop/base.html" %}
 {% block title %}معاينة التصميم{% endblock %}
+{% block crumb %}معاينة التصميم{% endblock %}
 {% block content %}
-<h1>معاينة التصميم</h1>
-<p>نسخة المعاينة: {{ preview_version_no }}</p>
-<img class="design-preview" src="{{ design_preview_uri }}" alt="معاينة التصميم">
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">معاينة التصميم</h1>
+    <p class="page-sub">نسخة المعاينة: {{ preview_version_no }}</p>
+  </div>
+</div>
+
+<div class="design-frame">
+  <img src="{{ design_preview_uri }}" alt="معاينة التصميم">
+</div>
+
 {% if print_warning %}
-<div class="summary-box error" role="alert">{{ print_warning }}</div>
+<div class="alert alert-warn mt-5" role="alert">
+  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+  <span class="alert-title">{{ print_warning }}</span>
+</div>
 <form method="post" action="{% url 'shop:approve_preview' order_id %}">
   {% csrf_token %}
-  <label class="paper-choice" for="id_confirm_low_resolution">
+  <label class="choice-row mt-5" for="id_confirm_low_resolution">
     <input id="id_confirm_low_resolution" type="checkbox" name="confirm_low_resolution" value="yes" required>
-    <span>أؤكد الطباعة رغم أن دقة التصميم أقل من 300</span>
+    <span class="choice-row-text">
+      <span class="choice-row-title">أؤكد الطباعة رغم أن دقة التصميم أقل من 300</span>
+    </span>
   </label>
-  <button class="primary" type="submit">تأكيد الطباعة</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">تأكيد الطباعة</button>
+  </div>
 </form>
 {% else %}
 <form method="post" action="{% url 'shop:approve_preview' order_id %}">
   {% csrf_token %}
-  <button class="primary" type="submit">العميل وافق</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">العميل وافق</button>
+  </div>
 </form>
-<form method="post" action="{% url 'shop:revise_preview' order_id %}">
-  {% csrf_token %}
-  <label for="id_note">ملاحظة التعديل</label>
-  <textarea id="id_note" name="note" required></textarea>
-  <button class="secondary" type="submit">تعديل</button>
-</form>
+<section class="panel mt-6">
+  <div class="panel-head">
+    <h2 class="panel-title">طلب تعديل</h2>
+    <span class="panel-note">يُنشئ نسخة معاينة جديدة برقم جديد</span>
+  </div>
+  <div class="panel-body">
+    <form method="post" action="{% url 'shop:revise_preview' order_id %}">
+      {% csrf_token %}
+      <div class="field">
+        <label class="field-label" for="id_note">ملاحظة التعديل</label>
+        <textarea class="textarea" id="id_note" name="note" required></textarea>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" type="submit">تعديل</button>
+      </div>
+    </form>
+  </div>
+</section>
 {% endif %}
 {% endblock %}

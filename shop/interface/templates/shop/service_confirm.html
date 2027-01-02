@@ -1,20 +1,75 @@
 {% extends "shop/base.html" %}
 {% block title %}ملخص الخدمة{% endblock %}
+{% block crumb %}ملخص {{ service_type_label }}{% endblock %}
 {% block content %}
-<h1>ملخص {{ service_type_label }}</h1>
-<div class="summary-box">
-  <p>الخدمة: {{ service_type_label }}</p>
-  <p>عدد الصور: <strong>{{ display_count }}</strong></p>
-  <p>المقاس: {{ width_cm }}×{{ height_cm }} سم</p>
-  <p>نوع الورق: {{ paper_name }}</p>
-  <p>وضع الملاءمة: {{ fit_mode_label }}</p>
-  <p>التخطيط: <strong>{{ grid_columns }} × {{ grid_rows }} = {{ grid_capacity }}</strong> كارت لكل ورقة، عدد الأوراق المطلوبة <strong>{{ grid_sheets }}</strong>، آخر ورقة بها <strong>{{ grid_last_sheet }}</strong> كارت.</p>
-  <p>الإجمالي: <strong class="amount">{{ total_piasters_display }}</strong></p>
-  <p>المقدم: <strong>{{ deposit_piasters_display }}</strong></p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">ملخص {{ service_type_label }}</h1>
+    <p class="page-sub">راجع الأرقام قبل إنتاج ملف الطباعة.</p>
+  </div>
 </div>
+
+<div class="stat-row">
+  <div class="stat">
+    <div class="stat-label">الأوراق</div>
+    <div class="stat-value">{{ grid_sheets }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">الكروت في الورقة</div>
+    <div class="stat-value">{{ grid_capacity }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">الإجمالي</div>
+    <div class="stat-value">{{ total_piasters_display }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">المقدم</div>
+    <div class="stat-value">{{ deposit_piasters_display }}</div>
+  </div>
+</div>
+
+<section class="panel mt-6">
+  <div class="panel-head">
+    <h2 class="panel-title">تفاصيل العمل</h2>
+  </div>
+  <div class="panel-body">
+    <div class="kv">
+      <div class="kv-row">
+        <span class="kv-label">الخدمة</span>
+        <span class="kv-value">{{ service_type_label }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">عدد الصور</span>
+        <span class="kv-value">{{ display_count }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">المقاس</span>
+        <span class="kv-value">{{ width_cm }}×{{ height_cm }} سم</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">نوع الورق</span>
+        <span class="kv-value">{{ paper_name }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">وضع الملاءمة</span>
+        <span class="kv-value">{{ fit_mode_label }}</span>
+      </div>
+      <div class="kv-row is-total">
+        <span class="kv-label">التخطيط</span>
+        <span class="kv-value">{{ grid_columns }} × {{ grid_rows }} = {{ grid_capacity }}</span>
+      </div>
+    </div>
+    <div class="facts mt-4">
+      <p>عدد الأوراق المطلوبة <strong>{{ grid_sheets }}</strong>، آخر ورقة بها <strong>{{ grid_last_sheet }}</strong> كارت.</p>
+    </div>
+  </div>
+</section>
+
 <form method="post" action="{% url 'shop:service_confirm' %}">
   {% csrf_token %}
-  <button class="primary" type="submit">إنتاج ملف الطباعة</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">إنتاج ملف الطباعة</button>
+    <a class="btn btn-ghost" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+  </div>
 </form>
-<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
 {% endblock %}

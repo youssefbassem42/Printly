@@ -1,61 +1,113 @@
 {% extends "shop/base.html" %}
 {% block title %}اللوحة{% endblock %}
+{% block crumb %}اللوحة{% endblock %}
 {% block content %}
-<h1>اللوحة</h1>
-<section>
-  <h2>خدمات</h2>
-  <div class="choice-grid">
-    <a class="choice-button" href="{% url 'shop:service_single' %}">رص صورة واحدة</a>
-    <a class="choice-button" href="{% url 'shop:service_multi' %}">رص صور</a>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">اللوحة</h1>
+    <p class="page-sub">الطلبات الأخيرة وأعمال الخدمات في مكان واحد.</p>
   </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="{% url 'shop:new_order' %}">
+      <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+      <span>طلب جديد</span>
+    </a>
+  </div>
+</div>
+
+<h2 class="section-title">خدمات</h2>
+<div class="choice-grid mt-4">
+  <a class="choice-button" href="{% url 'shop:service_single' %}">
+    <span>رص صورة واحدة</span>
+  </a>
+  <a class="choice-button" href="{% url 'shop:service_multi' %}">
+    <span>رص صور</span>
+  </a>
+</div>
+
+<div class="section-head">
+  <h2 class="section-title">آخر الطلبات</h2>
+  <span class="panel-note">حتى عشرة طلبات</span>
+</div>
+<section class="panel">
+  {% if orders %}
+  <div class="panel-body is-flush">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>رقم الطلب</th>
+          <th>العميل</th>
+          <th>النوع</th>
+          <th>الحالة</th>
+          <th>التاريخ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for order in orders %}
+        <tr>
+          <td class="cell-num cell-strong">{{ order.pk }}</td>
+          <td>{{ order.customer.name }}</td>
+          <td class="muted">{{ order.card_type_label }}</td>
+          <td>
+            <span class="badge {% if order.status == 'ready' or order.status == 'delivered' %}badge-ok{% elif order.status == 'in_production' %}badge-warn{% elif order.status == 'canceled' %}badge-danger{% else %}badge-muted{% endif %}">{{ order.status_label }}</span>
+          </td>
+          <td class="cell-num muted">{{ order.created_at_ar }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg>
+    <span class="empty-title">لا توجد طلبات بعد</span>
+    <span class="empty-text">أول طلب يظهر هنا بعد اختيار نوع الكارت وإدخال البيانات.</span>
+    <a class="btn btn-secondary btn-sm mt-4" href="{% url 'shop:new_order' %}">طلب جديد</a>
+  </div>
+  {% endif %}
 </section>
 
-{% if orders %}
-<section>
-  <h2>آخر الطلبات</h2>
-  <table>
-    <thead>
-      <tr><th>رقم الطلب</th><th>العميل</th><th>الحالة</th><th>التاريخ</th></tr>
-    </thead>
-    <tbody>
-      {% for order in orders %}
-      <tr>
-        <td>{{ order.pk }}</td>
-        <td>{{ order.customer.name }}</td>
-        <td>{{ order.status }}</td>
-        <td>{{ order.created_at_ar }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="section-head">
+  <h2 class="section-title">أعمال الخدمات</h2>
+</div>
+<section class="panel">
+  {% if service_runs %}
+  <div class="panel-body is-flush">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>الخدمة</th>
+          <th>عدد الصور</th>
+          <th>المقاس</th>
+          <th>وضع الملاءمة</th>
+          <th>الأوراق</th>
+          <th>الإجمالي</th>
+          <th>المستخدم</th>
+          <th>التاريخ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for run in service_runs %}
+        <tr>
+          <td class="cell-strong">{{ run.run.get_service_type_display }}</td>
+          <td class="cell-num">{{ run.run.image_count }}</td>
+          <td class="cell-num">{{ run.run.width_cm }}×{{ run.run.height_cm }} سم</td>
+          <td class="muted">{{ run.run.get_fit_mode_display }}</td>
+          <td class="cell-num">{{ run.run.sheet_count }}</td>
+          <td class="cell-num">{{ run.total_piasters_display }}</td>
+          <td class="muted">{{ run.user_display }}</td>
+          <td class="cell-num muted">{{ run.created_at_ar }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty">
+    <svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg>
+    <span class="empty-title">لا توجد أعمال خدمات بعد</span>
+    <span class="empty-text">اختر إحدى الخدمتين أعلاه لرص صورة واحدة أو مجموعة صور.</span>
+  </div>
+  {% endif %}
 </section>
-{% endif %}
-
-{% if service_runs %}
-<section>
-  <h2>أعمال الخدمات</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>الخدمة</th><th>عدد الصور</th><th>المقاس</th><th>وضع الملاءمة</th>
-        <th>الأوراق</th><th>الإجمالي</th><th>المستخدم</th><th>التاريخ</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for run in service_runs %}
-      <tr>
-        <td>{{ run.run.get_service_type_display }}</td>
-        <td>{{ run.run.image_count }}</td>
-        <td>{{ run.run.width_cm }}×{{ run.run.height_cm }} سم</td>
-        <td>{{ run.run.get_fit_mode_display }}</td>
-        <td>{{ run.run.sheet_count }}</td>
-        <td>{{ run.total_piasters_display }}</td>
-        <td>{{ run.run.user }}</td>
-        <td>{{ run.created_at_ar }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
 {% endblock %}

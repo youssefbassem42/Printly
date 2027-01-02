@@ -1,21 +1,58 @@
 {% extends "shop/base.html" %}
 {% block title %}السعر{% endblock %}
+{% block crumb %}السعر{% endblock %}
 {% block content %}
-<h1>السعر</h1>
-<div class="summary-box">
-  <p>الإجمالي: <span class="amount">{{ total_display }} جنيه</span></p>
-  {% if show_deposit %}<p>العربون المقترح: <span class="amount">{{ deposit_display }} جنيه</span></p>{% endif %}
-  <p>المدفوع: {{ paid_display }} جنيه</p>
-  <p>المتبقي: {{ balance_display }} جنيه</p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">السعر</h1>
+    <p class="page-sub">السعر محسوب من الورقة والكمية وقاعدة السعر. سجّل الدفعة إن دفع العميل.</p>
+  </div>
 </div>
-<form method="post" action="{% url 'shop:record_payment' order_id %}">
-  {% csrf_token %}
-  <label for="id_amount_pounds">المبلغ (جنيه)</label>
-  <input id="id_amount_pounds" type="text" inputmode="decimal" name="amount_pounds" required>
-  <button class="secondary" type="submit">تسجيل دفعة</button>
-</form>
+
+<div class="stat-row">
+  <div class="stat">
+    <div class="stat-label">الإجمالي</div>
+    <div class="stat-value">{{ total_display }} <span class="unit">جنيه</span></div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">المدفوع</div>
+    <div class="stat-value">{{ paid_display }} <span class="unit">جنيه</span></div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">المتبقي</div>
+    <div class="stat-value">{{ balance_display }} <span class="unit">جنيه</span></div>
+  </div>
+  {% if show_deposit %}
+  <div class="stat">
+    <div class="stat-label">العربون المقترح</div>
+    <div class="stat-value">{{ deposit_display }} <span class="unit">جنيه</span></div>
+  </div>
+  {% endif %}
+</div>
+
+<section class="panel mt-6">
+  <div class="panel-head">
+    <h2 class="panel-title">تسجيل دفعة</h2>
+    <span class="panel-note">المبلغ بالجنيه، ويُحوّل إلى قروش</span>
+  </div>
+  <div class="panel-body">
+    <form method="post" action="{% url 'shop:record_payment' order_id %}">
+      {% csrf_token %}
+      <div class="field" style="max-width: 260px">
+        <label class="field-label" for="id_amount_pounds">المبلغ (جنيه)</label>
+        <input class="input" id="id_amount_pounds" type="text" inputmode="decimal" name="amount_pounds" required>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-secondary" type="submit">تسجيل دفعة</button>
+      </div>
+    </form>
+  </div>
+</section>
+
 <form method="post" action="{% url 'shop:start_preview' order_id %}">
   {% csrf_token %}
-  <button class="primary" type="submit">التالي</button>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">التالي</button>
+  </div>
 </form>
 {% endblock %}

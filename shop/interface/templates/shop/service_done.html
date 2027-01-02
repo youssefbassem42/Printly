@@ -1,15 +1,54 @@
 {% extends "shop/base.html" %}
 {% block title %}تم إنتاج ملف الطباعة{% endblock %}
+{% block crumb %}تم إنتاج ملف الطباعة{% endblock %}
 {% block content %}
-<h1>تم إنتاج ملف الطباعة</h1>
-<div class="summary-box">
-  <p>الخدمة: {{ service_type_label }}</p>
-  <p>عدد النسخ: {{ copies }}</p>
-  <p>عدد الأوراق: <strong>{{ sheet_count }}</strong></p>
-  <p>الإجمالي: <strong class="amount">{{ total_piasters_display }}</strong></p>
-  <p>المقدم: <strong>{{ deposit_piasters_display }}</strong></p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">تم إنتاج ملف الطباعة</h1>
+    <p class="page-sub">الملف جاهز للتنزيل والطباعة بالحجم الفعلي.</p>
+  </div>
 </div>
-<a class="primary-link primary" href="{% url 'shop:service_print_file' pdf_path %}">تحميل ملف الطباعة (PDF)</a>
-<br>
-<a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+
+<div class="alert alert-ok" role="status">
+  <svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>
+  <span>تم إنشاء ملف الطباعة وتسجيل العمل في اللوحة.</span>
+</div>
+
+<section class="panel mt-5">
+  <div class="panel-head">
+    <h2 class="panel-title">ملخص العمل</h2>
+  </div>
+  <div class="panel-body">
+    <div class="kv">
+      <div class="kv-row">
+        <span class="kv-label">الخدمة</span>
+        <span class="kv-value">{{ service_type_label }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">عدد النسخ</span>
+        <span class="kv-value">{{ copies }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">عدد الأوراق</span>
+        <span class="kv-value">{{ sheet_count }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">الإجمالي</span>
+        <span class="kv-value">{{ total_piasters_display }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="kv-label">المقدم</span>
+        <span class="kv-value">{{ deposit_piasters_display }}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="form-actions">
+  <a class="btn btn-primary" href="{% url 'shop:service_print_file' pdf_path %}">
+    <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+    <span>تحميل ملف الطباعة (PDF)</span>
+  </a>
+  <a class="btn btn-ghost" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>
+</div>
 {% endblock %}

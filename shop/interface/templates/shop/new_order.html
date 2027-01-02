@@ -1,10 +1,13 @@
 {% extends "shop/base.html" %}
 {% block title %}طلب جديد{% endblock %}
+{% block crumb %}طلب جديد{% endblock %}
 {% block content %}
-<h1>طلب جديد</h1>
-<p style="margin-bottom: 18px;">
-  <a class="link-button" href="{% url 'shop:board' %}">اللوحة — خدمات الصور</a>
-</p>
+<div class="page-head">
+  <div class="page-head-text">
+    <h1 class="page-title">طلب جديد</h1>
+    <p class="page-sub">اختر نوع الكارت للبدء. بعدها بيانات العميل والقالب والكمية والورق.</p>
+  </div>
+</div>
 <form method="post" action="{% url 'shop:new_order' %}">
   {% csrf_token %}
   <div class="choice-grid">
