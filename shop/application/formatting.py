@@ -1,5 +1,7 @@
 """Display-edge formatting and input parsing for integer piaster amounts (P-9, D-4)."""
 
+import re
+
 _CARD_TYPE_LABELS: dict[str, str] = {
     "wedding": "أفراح",
     "funeral": "جنائز",
@@ -48,6 +50,20 @@ def order_status_label(status: str) -> str:
 
 def format_arabic_date(year: int, month: int, day: int) -> str:
     return f"{day} {ARABIC_MONTHS[month - 1]} {year}"
+
+
+_ISO_DATE_PATTERN = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def format_iso_date_to_arabic(value: str) -> str:
+    """Render an ISO date as an Arabic date. Any other value comes back unchanged."""
+    match = _ISO_DATE_PATTERN.match(value.strip())
+    if match is None:
+        return value
+    year, month, day = (int(part) for part in match.groups())
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return value
+    return format_arabic_date(year, month, day)
 
 
 def format_piasters(amount_piasters: int) -> str:

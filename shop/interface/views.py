@@ -7,7 +7,6 @@ and render templates. No business rule and no ORM query lives here.
 from __future__ import annotations
 
 import contextlib
-import re
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +32,7 @@ from shop.application import use_cases
 from shop.application.formatting import (
     card_type_label,
     format_arabic_date,
+    format_iso_date_to_arabic,
     format_piasters,
     order_status_label,
     parse_pounds_to_piasters,
@@ -168,17 +168,6 @@ def _order_or_404(order_id: int) -> Order:
     if order is None:
         raise Http404("order not found")
     return order
-
-
-_ISO_DATE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
-
-
-def _display_card_value(value: str) -> str:
-    """Show an ISO date typed on the card-data screen the way the rest of the UI shows dates."""
-    match = _ISO_DATE.match(value.strip())
-    if match is None:
-        return value
-    return format_arabic_date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
 def _order_customer_name(order: Order) -> str:
@@ -568,7 +557,7 @@ def confirm(request: HttpRequest) -> HttpResponse:
     context["card_items"] = [
         {
             "label": field.label,
-            "value": _display_card_value(card_data_values.get(field.name, "")),
+            "value": format_iso_date_to_arabic(card_data_values.get(field.name, "")),
         }
         for field in fields_for_display
     ]

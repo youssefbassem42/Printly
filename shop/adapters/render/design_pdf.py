@@ -8,6 +8,7 @@ from pathlib import Path
 import fitz
 
 from shop.adapters.render.arabic import insert_rtl_html
+from shop.application.formatting import format_iso_date_to_arabic
 from shop.application.print_quality import effective_dpi
 
 _MM_PER_INCH = 25.4
@@ -50,7 +51,11 @@ def render_design_file(
         page = doc.new_page(width=_mm_to_pt(width_mm), height=_mm_to_pt(height_mm))
         if template_file:
             _draw_template_image(page, Path(template_file))
-        lines = "".join(f"<p>{escape(value)}</p>" for value in card_data.values() if value)
+        lines = "".join(
+            f"<p>{escape(format_iso_date_to_arabic(value))}</p>"
+            for value in card_data.values()
+            if value
+        )
         inner = fitz.Rect(8, 10, page.rect.width - 8, page.rect.height - 10)
         html = f"<html dir='rtl' lang='ar'><body>{lines}</body></html>"
         insert_rtl_html(page, inner, html, font_size_pt=18)
