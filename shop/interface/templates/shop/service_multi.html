@@ -10,7 +10,7 @@
 {% endif %}
 <form method="post" action="{% url 'shop:service_multi' %}" enctype="multipart/form-data">
   {% csrf_token %}
-  <label for="id_design_file">صور التصميم (JPG أو PNG، بلا حد)</label>
+  <label for="id_design_file">صور التصميم (JPG أو PNG، حتى {{ max_images }} صورة)</label>
   <input id="id_design_file" type="file" name="design_file" accept=".jpg,.jpeg,.png" multiple required>
   <label for="id_width_cm">العرض (سم) — يُطبق على كل الصور</label>
   <input id="id_width_cm" type="number" name="width_cm" min="1" value="10" required>
@@ -22,6 +22,7 @@
     <label class="paper-choice" for="id_paper_{{ paper.id }}">
       <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
       <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
+      {% if paper.stock_warning %}<span class="error">{{ paper.stock_warning }}</span>{% endif %}
     </label>
     {% endfor %}
   </div>

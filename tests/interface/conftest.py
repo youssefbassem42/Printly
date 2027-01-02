@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import transaction
 from django.test import Client
@@ -103,3 +104,15 @@ def operator_client(client: Client, monkeypatch: pytest.MonkeyPatch) -> Client:
     assert response.status_code == 302
     assert response.url == reverse("shop:new_order")
     return client
+
+
+@pytest.fixture
+def owner_client() -> Client:
+    owner = get_user_model().objects.create_user(
+        username="owner",
+        password="owner-pass-123",
+        is_staff=True,
+    )
+    django_client = Client()
+    django_client.force_login(owner)
+    return django_client

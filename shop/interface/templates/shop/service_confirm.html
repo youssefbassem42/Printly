@@ -2,6 +2,7 @@
 {% block title %}ملخص الخدمة{% endblock %}
 {% block content %}
 <h1>ملخص {{ service_type_label }}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <div class="summary-box">
   <p>الخدمة: {{ service_type_label }}</p>
   <p>عدد الصور: <strong>{{ display_count }}</strong></p>

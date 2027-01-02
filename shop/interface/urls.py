@@ -62,6 +62,17 @@ urlpatterns: list[URLPattern] = [
     ),
     path("orders/<int:order_id>/invoice.pdf", views.invoice_pdf, name="invoice"),
     path("board/", views.board, name="board"),
+    path("settings/", views.settings_page, name="settings"),
+    path(
+        "settings/cards-per-sheet/",
+        views.settings_cards_per_sheet,
+        name="settings_cards_per_sheet",
+    ),
+    path(
+        "settings/price-example/",
+        views.settings_price_example,
+        name="settings_price_example",
+    ),
     path("services/single/", views.service_single, name="service_single"),
     path("services/multi/", views.service_multi, name="service_multi"),
     path("services/confirm/", views.service_confirm, name="service_confirm"),

@@ -2,6 +2,7 @@
 {% block title %}معاينة التصميم{% endblock %}
 {% block content %}
 <h1>معاينة التصميم</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <p>نسخة المعاينة: {{ preview_version_no }}</p>
 <img class="design-preview" src="{{ design_preview_uri }}" alt="معاينة التصميم">
 {% if print_warning %}

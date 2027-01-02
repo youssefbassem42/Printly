@@ -1,0 +1,320 @@
+{% extends "shop/base.html" %}
+{% block title %}الإعدادات{% endblock %}
+{% block content %}
+<h1>الإعدادات</h1>
+{% if errors %}
+<div class="summary-box error" role="alert">
+  <ul>
+    {% for error in errors %}
+    <li>{{ error }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<section id="papers">
+  <h2>الورق والخامات</h2>
+  {% for paper in papers %}
+  <div class="summary-box">
+    <h3>{{ paper.name }}</h3>
+    {% if paper.stock_warning %}<p class="error" role="status">{{ paper.stock_warning }}</p>{% endif %}
+    <form method="post" action="{% url 'shop:settings' %}">
+      {% csrf_token %}
+      <input type="hidden" name="section" value="papers">
+      <input type="hidden" name="action" value="update">
+      <input type="hidden" name="paper_id" value="{{ paper.id }}">
+      <label>الاسم
+        <input type="text" name="name" value="{{ paper.name }}" required>
+      </label>
+      <label>سعر الورقة (جنيه)
+        <input type="text" inputmode="decimal" name="price_pounds" value="{{ paper.price_pounds }}" required>
+      </label>
+      <label>المخزون (ورقة)
+        <input type="number" name="stock_sheets" min="0" value="{{ paper.stock_sheets }}">
+      </label>
+      <label>حد تنبيه المخزون (ورقة)
+        <input type="number" name="low_stock_threshold_sheets" min="0" value="{{ paper.low_stock_threshold_sheets }}" required>
+      </label>
+      <input type="hidden" name="is_active" value="false">
+      <label class="paper-choice">
+        <input type="checkbox" name="is_active" value="true" {% if paper.is_active %}checked{% endif %}>
+        <span>مفعل</span>
+      </label>
+      <button class="secondary" type="submit">حفظ الورق</button>
+    </form>
+  </div>
+  {% endfor %}
+
+  <div class="summary-box">
+    <h3>إضافة ورق</h3>
+    <form method="post" action="{% url 'shop:settings' %}">
+      {% csrf_token %}
+      <input type="hidden" name="section" value="papers">
+      <input type="hidden" name="action" value="create">
+      <label>الاسم
+        <input type="text" name="name" required>
+      </label>
+      <label>سعر الورقة (جنيه)
+        <input type="text" inputmode="decimal" name="price_pounds" required>
+      </label>
+      <label>المخزون (ورقة)
+        <input type="number" name="stock_sheets" min="0">
+      </label>
+      <label>حد تنبيه المخزون (ورقة)
+        <input type="number" name="low_stock_threshold_sheets" min="0" value="0" required>
+      </label>
+      <input type="hidden" name="is_active" value="false">
+      <label class="paper-choice">
+        <input type="checkbox" name="is_active" value="true" checked>
+        <span>مفعل</span>
+      </label>
+      <button class="secondary" type="submit">إضافة الورق</button>
+    </form>
+  </div>
+</section>
+
+<section id="card-sizes">
+  <h2>مقاسات الأقسام</h2>
+  <form method="post" action="{% url 'shop:settings' %}">
+    {% csrf_token %}
+    <input type="hidden" name="section" value="card_sizes">
+    {% for card in card_types %}
+    <div class="summary-box">
+      <h3>{{ card.label }}</h3>
+      <label>العرض (سم)
+        <input type="text" inputmode="decimal" name="width_cm_{{ card.value }}" value="{{ card.width_cm }}" data-card-type="{{ card.value }}" data-dimension="width">
+      </label>
+      <label>الارتفاع (سم)
+        <input type="text" inputmode="decimal" name="height_cm_{{ card.value }}" value="{{ card.height_cm }}" data-card-type="{{ card.value }}" data-dimension="height">
+      </label>
+      <p>عدد الكروت في الورقة: <strong data-cards-per-sheet-for="{{ card.value }}">{% if card.cards_per_sheet %}{{ card.cards_per_sheet }}{% else %}—{% endif %}</strong></p>
+    </div>
+    {% endfor %}
+    <button class="secondary" type="submit">حفظ المقاسات</button>
+  </form>
+</section>
+
+<section id="price-rule">
+  <h2>قاعدة السعر</h2>
+  <form id="price-rule-form" method="post" action="{% url 'shop:settings' %}">
+    {% csrf_token %}
+    <input type="hidden" name="section" value="price_rule">
+    <label>نسبة الربح (%)
+      <input type="number" name="margin_percent" min="0" value="{{ price_rule.margin_percent }}" required>
+    </label>
+    <label>خطوة التقريب (جنيه)
+      <input type="text" inputmode="decimal" name="rounding_step_pounds" value="{{ price_rule.rounding_step_pounds }}" required>
+    </label>
+    <label>أقل سعر (جنيه)
+      <input type="text" inputmode="decimal" name="minimum_price_pounds" value="{{ price_rule.minimum_price_pounds }}" required>
+    </label>
+    <label>نسبة العربون (%)
+      <input type="number" name="deposit_percent" min="0" max="100" value="{{ price_rule.deposit_percent }}" required>
+    </label>
+    <button class="secondary" type="submit">حفظ قاعدة السعر</button>
+  </form>
+  <div class="summary-box" id="price-example">
+    <h3>مثال حساب السعر</h3>
+    <label>سعر الورقة (جنيه)
+      <input id="example-paper-price" type="text" inputmode="decimal" value="{{ price_example.paper_price_pounds }}">
+    </label>
+    <label>عدد الأوراق
+      <input id="example-sheet-count" type="number" min="1" value="{{ price_example.sheet_count }}">
+    </label>
+    <p>تكلفة الورق: <strong id="example-paper-cost">{{ price_example.paper_cost_display }}</strong></p>
+    <p>الإجمالي: <strong id="example-total">{{ price_example.total_display }}</strong></p>
+    <p>العربون: <strong id="example-deposit">{{ price_example.deposit_display }}</strong></p>
+    <p id="example-error" class="error" role="alert"></p>
+  </div>
+</section>
+
+<section id="shop-settings">
+  <h2>إعدادات المطبعة</h2>
+  <form method="post" action="{% url 'shop:settings' %}">
+    {% csrf_token %}
+    <input type="hidden" name="section" value="shop">
+    <label>اسم المطبعة
+      <input type="text" name="shop_name" value="{{ shop.shop_name }}" required>
+    </label>
+    <label>هاتف المطبعة
+      <input type="text" name="shop_phone" value="{{ shop.shop_phone }}">
+    </label>
+    <label>عنوان المطبعة
+      <input type="text" name="shop_address" value="{{ shop.shop_address }}">
+    </label>
+    <label>عرض الورقة (مم)
+      <input type="number" name="sheet_width_mm" min="1" value="{{ shop.sheet_width_mm }}" required>
+    </label>
+    <label>ارتفاع الورقة (مم)
+      <input type="number" name="sheet_height_mm" min="1" value="{{ shop.sheet_height_mm }}" required>
+    </label>
+    <label>الهامش العلوي (مم)
+      <input type="number" name="margin_top_mm" min="0" value="{{ shop.margin_top_mm }}" required>
+    </label>
+    <label>الهامش الأيمن (مم)
+      <input type="number" name="margin_right_mm" min="0" value="{{ shop.margin_right_mm }}" required>
+    </label>
+    <label>الهامش السفلي (مم)
+      <input type="number" name="margin_bottom_mm" min="0" value="{{ shop.margin_bottom_mm }}" required>
+    </label>
+    <label>الهامش الأيسر (مم)
+      <input type="number" name="margin_left_mm" min="0" value="{{ shop.margin_left_mm }}" required>
+    </label>
+    <label>فاصل الكروت (مم)
+      <input type="number" name="gap_mm" min="2" value="{{ shop.gap_mm }}" required>
+    </label>
+    <label>هامش الخدمات (مم)
+      <input type="number" name="service_margin_mm" min="0" value="{{ shop.service_margin_mm }}" required>
+    </label>
+    <label>فاصل الخدمات (مم)
+      <input type="number" name="service_gap_mm" min="2" value="{{ shop.service_gap_mm }}" required>
+    </label>
+    <label>الحد الأقصى للنسخ
+      <input type="number" name="max_copies" min="1" value="{{ shop.max_copies }}" required>
+    </label>
+    <label>الحد الأقصى للصور
+      <input type="number" name="max_images" min="1" value="{{ shop.max_images }}" required>
+    </label>
+    <label>الحد الأقصى للأوراق
+      <input type="number" name="max_sheets" min="1" value="{{ shop.max_sheets }}" required>
+    </label>
+    <label>الحد الأقصى لكمية الكروت
+      <input type="number" name="max_quantity_cards" min="1" value="{{ shop.max_quantity_cards }}" required>
+    </label>
+    <button class="secondary" type="submit">حفظ الإعدادات</button>
+  </form>
+</section>
+
+<section id="templates">
+  <h2>القوالب</h2>
+  {% if templates %}
+  {% for template in templates %}
+  <div class="summary-box">
+    <p>{{ template.name }} — {{ template.card_type_label }} — {% if template.is_active %}مفعل{% else %}معطل{% endif %}</p>
+    <form method="post" action="{% url 'shop:settings' %}">
+      {% csrf_token %}
+      <input type="hidden" name="section" value="templates">
+      <input type="hidden" name="template_id" value="{{ template.id }}">
+      <input type="hidden" name="is_active" value="{% if template.is_active %}false{% else %}true{% endif %}">
+      <button class="secondary" type="submit">{% if template.is_active %}تعطيل{% else %}تفعيل{% endif %}</button>
+    </form>
+  </div>
+  {% endfor %}
+  {% else %}
+  <p>لا توجد قوالب.</p>
+  {% endif %}
+</section>
+
+<section id="recent-changes">
+  <h2>آخر التغييرات</h2>
+  {% if changes %}
+  <table>
+    <thead>
+      <tr>
+        <th>التاريخ</th>
+        <th>المستخدم</th>
+        <th>القسم</th>
+        <th>الحقل</th>
+        <th>القيمة القديمة</th>
+        <th>القيمة الجديدة</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for change in changes %}
+      <tr>
+        <td>{{ change.changed_at_display }}</td>
+        <td>{{ change.changed_by }}</td>
+        <td>{{ change.section_label }}</td>
+        <td>{{ change.field_label }}</td>
+        <td>{{ change.old_value }}</td>
+        <td>{{ change.new_value }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>لا توجد تغييرات مسجلة.</p>
+  {% endif %}
+</section>
+
+<script>
+(function () {
+  var cardsUrl = "{% url 'shop:settings_cards_per_sheet' %}";
+  var priceUrl = "{% url 'shop:settings_price_example' %}";
+
+  function cardInputs(cardType) {
+    var width = document.querySelector('input[data-card-type="' + cardType + '"][data-dimension="width"]');
+    var height = document.querySelector('input[data-card-type="' + cardType + '"][data-dimension="height"]');
+    return [width, height];
+  }
+
+  function updateCardsPreview(cardType) {
+    var inputs = cardInputs(cardType);
+    var target = document.querySelector('[data-cards-per-sheet-for="' + cardType + '"]');
+    if (!inputs[0] || !inputs[1] || !target) {
+      return;
+    }
+    var params = new URLSearchParams({
+      width_cm: inputs[0].value,
+      height_cm: inputs[1].value
+    });
+    fetch(cardsUrl + "?" + params.toString())
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (data.ok) {
+          target.textContent = data.cards_per_sheet;
+        } else {
+          target.textContent = data.error || "تعذر حساب عدد الكروت.";
+        }
+      })
+      .catch(function () {
+        target.textContent = "تعذر حساب عدد الكروت.";
+      });
+  }
+
+  document.querySelectorAll('input[data-card-type]').forEach(function (input) {
+    input.addEventListener('input', function () {
+      updateCardsPreview(input.getAttribute('data-card-type'));
+    });
+  });
+
+  function updatePriceExample() {
+    var form = document.getElementById('price-rule-form');
+    var paperPrice = document.getElementById('example-paper-price');
+    var sheetCount = document.getElementById('example-sheet-count');
+    var errorBox = document.getElementById('example-error');
+    if (!form || !paperPrice || !sheetCount || !errorBox) {
+      return;
+    }
+    var params = new URLSearchParams({
+      margin_percent: form.elements.namedItem('margin_percent').value,
+      rounding_step_pounds: form.elements.namedItem('rounding_step_pounds').value,
+      minimum_price_pounds: form.elements.namedItem('minimum_price_pounds').value,
+      deposit_percent: form.elements.namedItem('deposit_percent').value,
+      paper_price_pounds: paperPrice.value,
+      sheet_count: sheetCount.value
+    });
+    fetch(priceUrl + "?" + params.toString())
+      .then(function (response) { return response.json(); })
+      .then(function (data) {
+        if (data.ok) {
+          errorBox.textContent = "";
+          document.getElementById('example-paper-cost').textContent = data.paper_cost_display;
+          document.getElementById('example-total').textContent = data.total_display;
+          document.getElementById('example-deposit').textContent = data.deposit_display;
+        } else {
+          errorBox.textContent = data.error || "تعذر حساب السعر.";
+        }
+      })
+      .catch(function () {
+        errorBox.textContent = "تعذر حساب السعر.";
+      });
+  }
+
+  document.querySelectorAll('#price-rule-form input, #example-paper-price, #example-sheet-count').forEach(function (input) {
+    input.addEventListener('input', updatePriceExample);
+    input.addEventListener('change', updatePriceExample);
+  });
+})();
+</script>
+{% endblock %}

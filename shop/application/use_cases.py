@@ -47,6 +47,17 @@ class DeliveryBalanceDue(Exception):
     """S-2: delivered needs the balance collected or recorded as a debt."""
 
 
+class InsufficientStock(ValueError):
+    """Tracked paper stock cannot cover the sheets requested by a run."""
+
+
+class PaperStockRecord(Protocol):
+    name: str
+    stock_sheets: int | None
+
+    def save(self, update_fields: list[str] | None = None) -> None: ...
+
+
 class CustomerRecord(Protocol):
     pk: int
     name: str
@@ -122,6 +133,7 @@ class OrderRecord(Protocol):
     margin_snapshot: int | None
     price_rule_id: int | None
     priced_at: datetime | None
+    paper_type: PaperStockRecord
 
     def save(self, update_fields: list[str] | None = None) -> None: ...
 
@@ -863,6 +875,13 @@ def start_production(
     exists = cast("PrintFileExists", print_file_exists)
     if not current_run.print_file_path or not exists(current_run.print_file_path):
         raise ProductionBlocked("I-4: the print file has not been generated from the current run")
+    if not can_transition(order.status, OrderStatus.IN_PRODUCTION, "system"):
+        return order.set_status(
+            OrderStatus.IN_PRODUCTION.value,
+            actor="system",
+            reason=reason,
+        )
+    deduct_paper_stock(order.paper_type, sheets=int(current_run.sheet_count))
     return order.set_status(
         OrderStatus.IN_PRODUCTION.value,
         actor="system",
@@ -905,7 +924,51 @@ def cancel_order(
 ) -> StatusEventRecord:
     if not reason.strip():
         raise ValueError("S-2: cancel requires a written reason")
-    return order.set_status(OrderStatus.CANCELED.value, actor=actor, reason=reason, at=at)
+    previous_status = order.status
+    event = order.set_status(OrderStatus.CANCELED.value, actor=actor, reason=reason, at=at)
+    if (
+        previous_status in {OrderStatus.IN_PRODUCTION.value, OrderStatus.READY.value}
+        and order.sheet_count is not None
+        and order.sheet_count > 0
+    ):
+        restore_paper_stock(order.paper_type, sheets=int(order.sheet_count))
+    return event
+
+
+def deduct_paper_stock(paper: PaperStockRecord, *, sheets: int) -> None:
+    if not isinstance(sheets, int) or isinstance(sheets, bool) or sheets <= 0:
+        raise ValueError("sheets must be positive")
+    if paper.stock_sheets is None:
+        return
+    available = int(paper.stock_sheets)
+    if available < sheets:
+        raise InsufficientStock(
+            f"المخزون غير كافٍ من {paper.name}. المطلوب {sheets} ورقة والمتاح {available} ورقة."
+        )
+    paper.stock_sheets = available - sheets
+    paper.save(update_fields=["stock_sheets", "updated_at"])
+
+
+def restore_paper_stock(paper: PaperStockRecord, *, sheets: int) -> None:
+    if not isinstance(sheets, int) or isinstance(sheets, bool) or sheets <= 0:
+        raise ValueError("sheets must be positive")
+    if paper.stock_sheets is None:
+        return
+    paper.stock_sheets = int(paper.stock_sheets) + sheets
+    paper.save(update_fields=["stock_sheets", "updated_at"])
+
+
+def restore_stock_on_order_deletion(order: OrderRecord) -> None:
+    """Return reserved stock before an order row is deleted by a use case."""
+    if order.status not in {
+        OrderStatus.IN_PRODUCTION.value,
+        OrderStatus.READY.value,
+        OrderStatus.DELIVERED.value,
+    }:
+        return
+    if order.sheet_count is None or order.sheet_count <= 0:
+        return
+    restore_paper_stock(order.paper_type, sheets=int(order.sheet_count))
 
 
 def reprint(order: OrderRecord) -> int:

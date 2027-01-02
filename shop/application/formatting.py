@@ -25,9 +25,17 @@ def format_piasters(amount_piasters: int) -> str:
 
 def parse_pounds_to_piasters(raw: str) -> int:
     """Parse an operator-entered pound amount using integer arithmetic only."""
+    amount_piasters = parse_nonnegative_pounds_to_piasters(raw)
+    if amount_piasters <= 0:
+        raise ValueError("amount must be positive")
+    return amount_piasters
+
+
+def parse_nonnegative_pounds_to_piasters(raw: str) -> int:
+    """Parse a pound amount that may be zero without using float."""
     text = raw.strip()
     if not text or text.startswith(("+", "-")):
-        raise ValueError("amount must be a positive number")
+        raise ValueError("amount must be a nonnegative number")
     whole_part, separator, fraction_part = text.partition(".")
     if not whole_part.isdecimal():
         raise ValueError("amount must be a number")
@@ -37,7 +45,32 @@ def parse_pounds_to_piasters(raw: str) -> int:
         fraction = fraction_part.ljust(2, "0")
     else:
         fraction = "00"
-    amount_piasters = int(whole_part) * 100 + int(fraction)
-    if amount_piasters <= 0:
-        raise ValueError("amount must be positive")
-    return amount_piasters
+    return int(whole_part) * 100 + int(fraction)
+
+
+def parse_cm_to_mm(raw: str) -> int:
+    """Parse centimetres with at most one decimal into integer millimetres."""
+    text = raw.strip()
+    if not text or text.startswith(("+", "-")):
+        raise ValueError("length must be a positive number")
+    whole_part, separator, fraction_part = text.partition(".")
+    if not whole_part.isdecimal():
+        raise ValueError("length must be a number")
+    if separator:
+        if not fraction_part or not fraction_part.isdecimal() or len(fraction_part) > 1:
+            raise ValueError("length may have at most one decimal place")
+        mm = int(whole_part) * 10 + int(fraction_part)
+    else:
+        mm = int(whole_part) * 10
+    if mm <= 0:
+        raise ValueError("length must be positive")
+    return mm
+
+
+def format_cm_from_mm(length_mm: int) -> str:
+    """Format integer millimetres as centimetres with at most one decimal."""
+    whole = length_mm // 10
+    remainder = length_mm % 10
+    if remainder == 0:
+        return str(whole)
+    return f"{whole}.{remainder}"

@@ -9,6 +9,7 @@
   <p>الإجمالي: <strong class="amount">{{ total_piasters_display }}</strong></p>
   <p>المقدم: <strong>{{ deposit_piasters_display }}</strong></p>
 </div>
+{% if print_instruction %}<p class="done" role="status">{{ print_instruction }}</p>{% endif %}
 <a class="primary-link primary" href="{% url 'shop:service_print_file' pdf_path %}">تحميل ملف الطباعة (PDF)</a>
 <br>
 <a class="link-button" href="{% url 'shop:board' %}">العودة إلى اللوحة</a>

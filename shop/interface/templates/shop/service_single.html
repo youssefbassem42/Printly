@@ -24,6 +24,7 @@
     <label class="paper-choice" for="id_paper_{{ paper.id }}">
       <input id="id_paper_{{ paper.id }}" type="radio" name="paper_type_id" value="{{ paper.id }}" required>
       <span>{{ paper.name }} — {{ paper.price_display }} جنيه للورقة</span>
+      {% if paper.stock_warning %}<span class="error">{{ paper.stock_warning }}</span>{% endif %}
     </label>
     {% endfor %}
   </div>
