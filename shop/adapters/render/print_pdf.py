@@ -9,6 +9,7 @@ import fitz
 
 from shop.adapters.db.models import Design
 from shop.adapters.render.arabic import insert_rtl_html
+from shop.adapters.render.cover import CoverSource
 from shop.domain.imposition import CutLine, ImpositionResult, Placement, Sheet
 
 # PyMuPDF objects are untyped at this adapter boundary; Any is confined to this module.
@@ -21,40 +22,6 @@ _CALIBRATION_LABEL = "معيار 100 مم"
 
 def _mm_to_pt(length_mm: float) -> float:
     return length_mm * _POINTS_PER_INCH / _MM_PER_INCH
-
-
-def _fit_rect(
-    image_width_px: int,
-    image_height_px: int,
-    card_width_mm: float,
-    card_height_mm: float,
-    x_mm: float,
-    y_mm: float,
-    rotated: bool = False,
-) -> fitz.Rect:
-    """Return a rect that fits the image inside the card maintaining aspect ratio.
-
-    When ``rotated`` is true, the image is drawn with rotate=90, so its displayed
-    width comes from the source height and its displayed height from the source
-    width. Those displayed dimensions are fitted into the card box, the rect sides
-    are swapped to match, and the result is centred in the card box.
-    """
-    if rotated:
-        scale = min(card_width_mm / image_height_px, card_height_mm / image_width_px)
-        rect_w = image_height_px * scale
-        rect_h = image_width_px * scale
-    else:
-        scale = min(card_width_mm / image_width_px, card_height_mm / image_height_px)
-        rect_w = image_width_px * scale
-        rect_h = image_height_px * scale
-    offset_x = (card_width_mm - rect_w) / 2
-    offset_y = (card_height_mm - rect_h) / 2
-    return fitz.Rect(
-        _mm_to_pt(x_mm + offset_x),
-        _mm_to_pt(y_mm + offset_y),
-        _mm_to_pt(x_mm + offset_x + rect_w),
-        _mm_to_pt(y_mm + offset_y + rect_h),
-    )
 
 
 def _draw_calibration_bar(page: Any) -> None:
@@ -107,78 +74,16 @@ def _design_file_for(
 def _draw_placement(
     page: Any,
     placement: Placement,
-    design_path: str,
-    source_docs: dict[int, Any],
-    design_id: int,
-    fit_mode: str = "crop",
+    source: CoverSource,
 ) -> None:
-    card_width_mm = placement.width_mm
-    card_height_mm = placement.height_mm
-    x_mm = placement.x_mm
-    y_mm = placement.y_mm
-    rotated = placement.rotated
+    """Fill the placement box with the design: cover fit, overflow cropped, no stretch."""
     rect = fitz.Rect(
-        _mm_to_pt(x_mm),
-        _mm_to_pt(y_mm),
-        _mm_to_pt(x_mm + card_width_mm),
-        _mm_to_pt(y_mm + card_height_mm),
+        _mm_to_pt(placement.x_mm),
+        _mm_to_pt(placement.y_mm),
+        _mm_to_pt(placement.x_mm + placement.width_mm),
+        _mm_to_pt(placement.y_mm + placement.height_mm),
     )
-    if Path(design_path).suffix.lower() == ".pdf":
-        source_doc = source_docs.get(design_id)
-        if source_doc is None:
-            source_doc = fitz.open(design_path)
-            source_docs[design_id] = source_doc
-        if fit_mode == "fit":
-            page_rect = source_doc[0].rect
-            page_width_pt = float(page_rect.width)
-            page_height_pt = float(page_rect.height)
-            page_width_mm = page_width_pt * _MM_PER_INCH / _POINTS_PER_INCH
-            page_height_mm = page_height_pt * _MM_PER_INCH / _POINTS_PER_INCH
-            card_w_pt = card_width_mm * _POINTS_PER_INCH / _MM_PER_INCH
-            card_h_pt = card_height_mm * _POINTS_PER_INCH / _MM_PER_INCH
-            if rotated:
-                # Drawn with rotate=90: displayed width comes from source height,
-                # displayed height from source width. Fit into the card box and
-                # swap the rect sides so it matches before rotation.
-                scale = min(card_width_mm / page_height_mm, card_height_mm / page_width_mm)
-                rect_w_pt = page_height_pt * scale
-                rect_h_pt = page_width_pt * scale
-            else:
-                scale = min(card_width_mm / page_width_mm, card_height_mm / page_height_mm)
-                rect_w_pt = page_width_pt * scale
-                rect_h_pt = page_height_pt * scale
-            offset_x_pt = (card_w_pt - rect_w_pt) / 2
-            offset_y_pt = (card_h_pt - rect_h_pt) / 2
-            x_pt = x_mm * _POINTS_PER_INCH / _MM_PER_INCH
-            y_pt = y_mm * _POINTS_PER_INCH / _MM_PER_INCH
-            fit_rect_pt = fitz.Rect(
-                x_pt + offset_x_pt,
-                y_pt + offset_y_pt,
-                x_pt + offset_x_pt + rect_w_pt,
-                y_pt + offset_y_pt + rect_h_pt,
-            )
-            page.show_pdf_page(fit_rect_pt, source_doc, 0, rotate=90 if rotated else 0)
-        else:
-            page.show_pdf_page(rect, source_doc, 0, rotate=90 if rotated else 0)
-    else:
-        if fit_mode == "fit":
-            pixmap = fitz.Pixmap(design_path)
-            image_rect = _fit_rect(
-                int(pixmap.width),
-                int(pixmap.height),
-                card_width_mm,
-                card_height_mm,
-                x_mm,
-                y_mm,
-                rotated=rotated,
-            )
-            page.insert_image(
-                image_rect,
-                filename=design_path,
-                rotate=90 if rotated else 0,
-            )
-        else:
-            page.insert_image(rect, filename=design_path, rotate=90 if rotated else 0)
+    source.draw(page, rect, rotated=placement.rotated)
 
 
 def render_print_file(
@@ -186,11 +91,13 @@ def render_print_file(
     out_path: str | Path,
     sheet_width_mm: int,
     sheet_height_mm: int,
-    fit_mode: str = "crop",
     design_paths: dict[int, str] | None = None,
     collapse_sheets: bool = False,
 ) -> Path:
     """Render one page per sheet at the explicit sheet size, byte-identically for the same run.
+
+    Every design fills its box exactly: the artwork covers the whole width and
+    height it was laid out at, and whatever overflows is cropped.
 
     When ``collapse_sheets`` is true (card orders and single-image service),
     the output is at most two pages: one full sheet, plus one remainder page
@@ -216,7 +123,7 @@ def render_print_file(
             # Full sheet page + remainder page.
             sheets = [sheets[0], last]
 
-    source_docs: dict[int, Any] = {}
+    sources: dict[int, CoverSource] = {}
     doc = fitz.open()
     try:
         for page_index, sheet in enumerate(sheets):
@@ -224,15 +131,13 @@ def render_print_file(
             if page_index == 0:
                 _draw_calibration_bar(page)
             for placement in sheet.placements:
-                design_path = _design_file_for(placement.design_id, design_paths)
-                _draw_placement(
-                    page,
-                    placement,
-                    design_path,
-                    source_docs,
-                    placement.design_id,
-                    fit_mode=fit_mode,
-                )
+                source = sources.get(placement.design_id)
+                if source is None:
+                    source = CoverSource(
+                        _design_file_for(placement.design_id, design_paths)
+                    )
+                    sources[placement.design_id] = source
+                _draw_placement(page, placement, source)
         doc.set_metadata(
             {
                 "title": "Printly imposition",
@@ -246,8 +151,8 @@ def render_print_file(
         )
         doc.save(str(output), garbage=4, deflate=True, no_new_id=True)
     finally:
-        for source_doc in source_docs.values():
-            source_doc.close()
+        for source in sources.values():
+            source.close()
         doc.close()
     return output
 
@@ -263,6 +168,13 @@ def _as_int(data: dict[str, object], key: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError(f"invalid imposition payload field {key}")
     return value
+
+
+def _as_number(data: dict[str, object], key: str) -> float:
+    value = data.get(key)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        raise ValueError(f"invalid imposition payload field {key}")
+    return float(value)
 
 
 def _as_bool(data: dict[str, object], key: str) -> bool:
@@ -284,10 +196,10 @@ def _placement_from_payload(value: object) -> Placement:
     return Placement(
         design_id=_as_int(data, "design_id"),
         sheet_index=_as_int(data, "sheet_index"),
-        x_mm=_as_int(data, "x_mm"),
-        y_mm=_as_int(data, "y_mm"),
-        width_mm=_as_int(data, "width_mm"),
-        height_mm=_as_int(data, "height_mm"),
+        x_mm=_as_number(data, "x_mm"),
+        y_mm=_as_number(data, "y_mm"),
+        width_mm=_as_number(data, "width_mm"),
+        height_mm=_as_number(data, "height_mm"),
         rotated=_as_bool(data, "rotated"),
     )
 
@@ -296,9 +208,9 @@ def _cut_line_from_payload(value: object) -> CutLine:
     data = _as_dict(value, "cut_line")
     return CutLine(
         orientation=_as_str(data, "orientation"),
-        position_mm=_as_int(data, "position_mm"),
-        from_mm=_as_int(data, "from_mm"),
-        to_mm=_as_int(data, "to_mm"),
+        position_mm=_as_number(data, "position_mm"),
+        from_mm=_as_number(data, "from_mm"),
+        to_mm=_as_number(data, "to_mm"),
     )
 
 
@@ -362,7 +274,6 @@ def render_print_file_from_payload(
     out_path: str | Path,
     sheet_width_mm: int,
     sheet_height_mm: int,
-    fit_mode: str = "crop",
     design_paths: dict[int, str] | None = None,
     collapse_sheets: bool = False,
 ) -> Path:
@@ -371,7 +282,6 @@ def render_print_file_from_payload(
         out_path,
         sheet_width_mm,
         sheet_height_mm,
-        fit_mode=fit_mode,
         design_paths=design_paths,
         collapse_sheets=collapse_sheets,
     )

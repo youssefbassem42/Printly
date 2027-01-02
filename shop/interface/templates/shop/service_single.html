@@ -62,20 +62,29 @@
         {% endfor %}
       </div>
 
-      <h2 class="section-title mt-6">وضع الملاءمة</h2>
-      <div class="choice-inline mt-4">
-        <label class="choice-row">
-          <input type="radio" name="fit_mode" value="crop">
-          <span class="choice-row-text">
-            <span class="choice-row-title">قص لتغطية المقاس</span>
-          </span>
-        </label>
-        <label class="choice-row">
-          <input type="radio" name="fit_mode" value="fit" checked>
-          <span class="choice-row-text">
-            <span class="choice-row-title">كامل مع حواف بيضا</span>
-          </span>
-        </label>
+      <h2 class="section-title mt-6">الهوامش والفاصل</h2>
+      <p class="page-sub mt-2">التصميم يغطي المقاس المكتوب بالظبط، وأي زيادة عن المقاس تُقص.</p>
+      <div class="form-grid mt-4">
+        <div class="field">
+          <label class="field-label" for="id_margin_top_mm">الهامش العلوي (مم)</label>
+          <input class="input" id="id_margin_top_mm" type="number" name="margin_top_mm" min="0" max="200" step="0.1" value="{{ margin_top_mm }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_margin_right_mm">الهامش الأيمن (مم)</label>
+          <input class="input" id="id_margin_right_mm" type="number" name="margin_right_mm" min="0" max="200" step="0.1" value="{{ margin_right_mm }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_margin_bottom_mm">الهامش السفلي (مم)</label>
+          <input class="input" id="id_margin_bottom_mm" type="number" name="margin_bottom_mm" min="0" max="200" step="0.1" value="{{ margin_bottom_mm }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_margin_left_mm">الهامش الأيسر (مم)</label>
+          <input class="input" id="id_margin_left_mm" type="number" name="margin_left_mm" min="0" max="200" step="0.1" value="{{ margin_left_mm }}" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="id_gap_mm">الفاصل بين الصور (مم)</label>
+          <input class="input" id="id_gap_mm" type="number" name="gap_mm" min="2" max="200" step="0.1" value="{{ gap_mm }}" required>
+        </div>
       </div>
 
       <div class="form-actions">

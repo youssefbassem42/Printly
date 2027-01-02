@@ -8,6 +8,7 @@ from pathlib import Path
 import fitz
 
 from shop.adapters.render.arabic import insert_rtl_html
+from shop.adapters.render.cover import CoverSource
 from shop.application.formatting import format_iso_date_to_arabic
 from shop.application.print_quality import effective_dpi
 
@@ -21,18 +22,18 @@ def _mm_to_pt(length_mm: int) -> float:
     return length_mm * _POINTS_PER_INCH / _MM_PER_INCH
 
 
-def _draw_template_image(page: object, template_path: Path) -> None:
+def _draw_template_image(page: fitz.Page, template_path: Path) -> None:
+    """Fill the whole card with the template: cover fit, overflow cropped, never stretched."""
     if not template_path.is_file():
         return
     suffix = template_path.suffix.lower()
-    if suffix == ".pdf":
-        source_doc = fitz.open(str(template_path))
-        try:
-            page.show_pdf_page(page.rect, source_doc, 0)  # type: ignore[attr-defined]
-        finally:
-            source_doc.close()
-    elif suffix in _IMAGE_SUFFIXES:
-        page.insert_image(page.rect, filename=str(template_path))  # type: ignore[attr-defined]
+    if suffix != ".pdf" and suffix not in _IMAGE_SUFFIXES:
+        return
+    source = CoverSource(template_path)
+    try:
+        source.draw(page, page.rect)
+    finally:
+        source.close()
 
 
 def render_design_file(

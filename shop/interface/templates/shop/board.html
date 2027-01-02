@@ -79,7 +79,7 @@
           <th>الخدمة</th>
           <th>عدد الصور</th>
           <th>المقاس</th>
-          <th>وضع الملاءمة</th>
+          <th>الهوامش / الفاصل</th>
           <th>الأوراق</th>
           <th>الإجمالي</th>
           <th>المستخدم</th>
@@ -92,7 +92,7 @@
           <td class="cell-strong">{{ run.run.get_service_type_display }}</td>
           <td class="cell-num">{{ run.run.image_count }}</td>
           <td class="cell-num">{{ run.run.width_cm }}×{{ run.run.height_cm }} سم</td>
-          <td class="muted">{{ run.run.get_fit_mode_display }}</td>
+          <td class="muted">{{ run.run.margin_top_mm|floatformat:"-1" }} / {{ run.run.margin_right_mm|floatformat:"-1" }} / {{ run.run.margin_bottom_mm|floatformat:"-1" }} / {{ run.run.margin_left_mm|floatformat:"-1" }} · {{ run.run.gap_mm|floatformat:"-1" }}</td>
           <td class="cell-num">{{ run.run.sheet_count }}</td>
           <td class="cell-num">{{ run.total_piasters_display }}</td>
           <td class="muted">{{ run.user_display }}</td>

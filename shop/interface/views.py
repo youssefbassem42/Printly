@@ -65,6 +65,7 @@ from shop.application.use_cases import (
     ProductionBlocked,
 )
 from shop.composition import Order, PreviewVersion, shop_files_dir
+from shop.domain.imposition import Margins
 from shop.interface.card_fields import (
     card_field_names_for_card_type,
     card_fields_for_card_type,
@@ -1648,6 +1649,125 @@ def service_multi(request: HttpRequest) -> HttpResponse:
     return _service_form(request, "multi_image")
 
 
+_SERVICE_MAX_MARGIN_MM = 200.0
+_SERVICE_MIN_GAP_MM = 2.0
+_SERVICE_MAX_GAP_MM = 40.0
+
+
+class _ServiceInputError(Exception):
+    """A layout field the operator has to fix before the job can be priced."""
+
+
+def _format_mm(value: float) -> str:
+    """Show a millimetre value without a pointless decimal: 4.0 -> "4", 4.5 -> "4.5"."""
+    rounded = round(float(value), 1)
+    if rounded == int(rounded):
+        return str(int(rounded))
+    return f"{rounded:.1f}"
+
+
+def _service_layout_from_post(request: HttpRequest) -> tuple[Margins, float]:
+    """Read the four margins and the gap from the form, falling back to the shop defaults."""
+    defaults = composition.get_service_margins()
+    fields = (
+        ("margin_top_mm", "الهامش العلوي", defaults.top_mm),
+        ("margin_right_mm", "الهامش الأيمن", defaults.right_mm),
+        ("margin_bottom_mm", "الهامش السفلي", defaults.bottom_mm),
+        ("margin_left_mm", "الهامش الأيسر", defaults.left_mm),
+    )
+    parsed: dict[str, float] = {}
+    for key, label, default in fields:
+        raw = str(request.POST.get(key, "")).strip()
+        if not raw:
+            parsed[key] = float(default)
+            continue
+        try:
+            value = float(raw)
+        except ValueError as exc:
+            raise _ServiceInputError(
+                f"{label} غير صالح. اكتب رقماً بالمليمتر، مثل 4 أو 4.5."
+            ) from exc
+        if value != value or value in (float("inf"), float("-inf")):
+            raise _ServiceInputError(f"{label} غير صالح. اكتب رقماً بالمليمتر.")
+        value = round(value, 1)
+        if value < 0:
+            raise _ServiceInputError(f"{label} لا يقبل قيمة سالبة.")
+        if value > _SERVICE_MAX_MARGIN_MM:
+            raise _ServiceInputError(
+                f"{label} أكبر من الحد المسموح ({_format_mm(_SERVICE_MAX_MARGIN_MM)} مم)."
+            )
+        parsed[key] = value
+
+    margins = Margins(
+        top_mm=parsed["margin_top_mm"],
+        right_mm=parsed["margin_right_mm"],
+        bottom_mm=parsed["margin_bottom_mm"],
+        left_mm=parsed["margin_left_mm"],
+    )
+
+    gap_raw = str(request.POST.get("gap_mm", "")).strip()
+    if not gap_raw:
+        gap_mm = float(composition.get_service_gap_mm())
+    else:
+        try:
+            gap_mm = round(float(gap_raw), 1)
+        except ValueError as exc:
+            raise _ServiceInputError(
+                "الفاصل غير صالح. اكتب رقماً بالمليمتر، مثل 2 أو 2.5."
+            ) from exc
+        if gap_mm != gap_mm or gap_mm in (float("inf"), float("-inf")):
+            raise _ServiceInputError("الفاصل غير صالح. اكتب رقماً بالمليمتر.")
+        if gap_mm < _SERVICE_MIN_GAP_MM:
+            raise _ServiceInputError(
+                f"الفاصل لازم يكون {_format_mm(_SERVICE_MIN_GAP_MM)} مم على الأقل، "
+                "عشان المقص يلاقي مسافة يقطع فيها."
+            )
+        if gap_mm > _SERVICE_MAX_GAP_MM:
+            raise _ServiceInputError(
+                f"الفاصل أكبر من الحد المسموح ({_format_mm(_SERVICE_MAX_GAP_MM)} مم)."
+            )
+
+    return margins, gap_mm
+
+
+def _service_layout_context(context: dict[str, object], source: dict[str, str] | None) -> None:
+    """Fill the margin and gap fields, keeping whatever the operator typed."""
+    defaults = composition.get_service_margins()
+    default_values = {
+        "margin_top_mm": defaults.top_mm,
+        "margin_right_mm": defaults.right_mm,
+        "margin_bottom_mm": defaults.bottom_mm,
+        "margin_left_mm": defaults.left_mm,
+        "gap_mm": composition.get_service_gap_mm(),
+    }
+    for key, default in default_values.items():
+        raw = "" if source is None else str(source.get(key, "")).strip()
+        context[key] = raw or _format_mm(default)
+
+
+def _service_layout_labels(
+    context: dict[str, object], margins: Margins, gap_mm: float
+) -> None:
+    """Show the numbers the layout was built with on the confirm screen."""
+    context["margin_top_display"] = _format_mm(margins.top_mm)
+    context["margin_right_display"] = _format_mm(margins.right_mm)
+    context["margin_bottom_display"] = _format_mm(margins.bottom_mm)
+    context["margin_left_display"] = _format_mm(margins.left_mm)
+    context["gap_display"] = _format_mm(gap_mm)
+
+
+def _service_layout_from_draft(draft: dict[str, object]) -> tuple[Margins, float]:
+    raw = draft.get("margins")
+    stored = cast(dict[str, object], raw) if isinstance(raw, dict) else {}
+    margins = Margins(
+        top_mm=float(str(stored.get("top", 4))),
+        right_mm=float(str(stored.get("right", 4))),
+        bottom_mm=float(str(stored.get("bottom", 4))),
+        left_mm=float(str(stored.get("left", 4))),
+    )
+    return margins, float(str(draft.get("gap_mm", 2)))
+
+
 def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
     context = _screen_context(step=None)
     context["service_type"] = service_type
@@ -1659,6 +1779,7 @@ def _service_form(request: HttpRequest, service_type: str) -> HttpResponse:
         context["error"] = "لا توجد أنواع ورق مفعلة. يرجى إضافة نوع ورق واحد على الأقل."
     context["papers"] = papers
     context["max_images"] = int(composition.ensure_shop_settings().max_images)
+    _service_layout_context(context, None)
     template = (
         "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
     )
@@ -1686,6 +1807,11 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
 
     width_mm = width_cm * 10
     height_mm = height_cm * 10
+
+    try:
+        margins, gap_mm = _service_layout_from_post(request)
+    except _ServiceInputError as exc:
+        return _service_error(request, service_type, str(exc))
 
     # Validate files are JPG/PNG and readable
     saved_paths: list[str] = []
@@ -1724,6 +1850,8 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
             ),
             sheet_width_mm=int(sheet_size.width_mm),
             sheet_height_mm=int(sheet_size.height_mm),
+            margins=margins,
+            gap_mm=gap_mm,
         )
     except ImpossibleLayout:
         for path in saved_paths:
@@ -1780,10 +1908,6 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
                 Path(path).unlink()
         return _service_error(request, service_type, "نوع الورق غير صالح.")
 
-    fit_mode = str(request.POST.get("fit_mode", "fit")).strip()
-    if fit_mode not in {"crop", "fit"}:
-        fit_mode = "fit"
-
     rule = composition.price_rule_for_settings(settings_row)
     if rule is None:
         for path in saved_paths:
@@ -1803,6 +1927,8 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         quantity=copies,
         sheet_width_mm=int(sheet_size.width_mm),
         sheet_height_mm=int(sheet_size.height_mm),
+        margins=margins,
+        gap_mm=gap_mm,
     )
 
     # Store in session for the confirm step
@@ -1816,7 +1942,13 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
         "height_mm": height_mm,
         "copies": copies,
         "paper_type_id": paper_type_id,
-        "fit_mode": fit_mode,
+        "margins": {
+            "top": margins.top_mm,
+            "right": margins.right_mm,
+            "bottom": margins.bottom_mm,
+            "left": margins.left_mm,
+        },
+        "gap_mm": gap_mm,
         "sheet_count": result.sheet_count,
         "total_piasters": total_piasters,
         "deposit_piasters": deposit_piasters,
@@ -1838,10 +1970,7 @@ def _service_submit(request: HttpRequest, service_type: str) -> HttpResponse:
     context["copies"] = copies
     context["image_count"] = len(saved_paths)
     context["display_count"] = copies if service_type == "single_image" else len(saved_paths)
-    context["fit_mode"] = fit_mode
-    context["fit_mode_label"] = (
-        "قص لتغطية المقاس" if fit_mode == "crop" else "كامل مع حواف بيضا"
-    )
+    _service_layout_labels(context, margins, gap_mm)
     context["grid_columns"] = grid["columns"]
     context["grid_rows"] = grid["rows"]
     context["grid_capacity"] = grid["capacity_per_sheet"]
@@ -1861,6 +1990,7 @@ def _service_error(
     context["error"] = message
     context["papers"] = _paper_choice_rows()
     context["max_images"] = int(composition.ensure_shop_settings().max_images)
+    _service_layout_context(context, cast(dict[str, str], request.POST))
     template = (
         "shop/service_single.html" if service_type == "single_image" else "shop/service_multi.html"
     )
@@ -1884,7 +2014,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     height_mm = int(draft["height_mm"])
     copies = int(draft["copies"])
     paper_type_id = int(draft["paper_type_id"])
-    fit_mode = str(draft["fit_mode"])
+    margins, gap_mm = _service_layout_from_draft(cast(dict[str, object], draft))
     total_piasters = int(draft["total_piasters"])
     deposit_piasters = int(draft["deposit_piasters"])
 
@@ -1904,6 +2034,8 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
             quantity=copies,
             sheet_width_mm=int(sheet_size.width_mm),
             sheet_height_mm=int(sheet_size.height_mm),
+            margins=margins,
+            gap_mm=gap_mm,
         )
     else:
         result = composition.compute_service_multi_imposition(
@@ -1912,6 +2044,8 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
             height_mm=height_mm,
             sheet_width_mm=int(sheet_size.width_mm),
             sheet_height_mm=int(sheet_size.height_mm),
+            margins=margins,
+            gap_mm=gap_mm,
         )
     sheet_count = int(result.sheet_count)
 
@@ -1932,7 +2066,6 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
         str(out_path),
         int(sheet_size.width_mm),
         int(sheet_size.height_mm),
-        fit_mode=fit_mode,
         design_paths=design_paths,
         collapse_sheets=(service_type == "single_image"),
     )
@@ -1948,7 +2081,8 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
                 image_count=len(image_paths),
                 width_cm=int(draft["width_cm"]),
                 height_cm=int(draft["height_cm"]),
-                fit_mode=fit_mode,
+                margins=margins,
+                gap_mm=gap_mm,
                 sheet_count=sheet_count,
                 paper_type=paper_record,
                 total_piasters=total_piasters,
@@ -1978,6 +2112,7 @@ def service_confirm(request: HttpRequest) -> HttpResponse:
     context["total_piasters_display"] = format_piasters(total_piasters) + " جنيه"
     context["deposit_piasters_display"] = format_piasters(deposit_piasters) + " جنيه"
     context["copies"] = copies
+    _service_layout_labels(context, margins, gap_mm)
     if service_type == "single_image":
         context["print_instruction"] = _service_print_instruction(
             sheet_count=result.sheet_count,
@@ -2011,7 +2146,7 @@ def _render_service_confirm_error(
     paper_record = composition.get_paper_type(paper_type_id)
     image_paths = cast(list[object], draft["image_paths"])
     copies = int(str(draft["copies"]))
-    fit_mode = str(draft["fit_mode"])
+    margins, gap_mm = _service_layout_from_draft(draft)
     context = _screen_context(step=None)
     context.update(
         {
@@ -2024,9 +2159,6 @@ def _render_service_confirm_error(
             "width_cm": int(str(draft["width_cm"])),
             "height_cm": int(str(draft["height_cm"])),
             "paper_name": str(paper_record.name) if paper_record is not None else "",
-            "fit_mode_label": (
-                "قص لتغطية المقاس" if fit_mode == "crop" else "كامل مع حواف بيضا"
-            ),
             "grid_columns": grid["columns"],
             "grid_rows": grid["rows"],
             "grid_capacity": grid["capacity_per_sheet"],
@@ -2037,6 +2169,7 @@ def _render_service_confirm_error(
             + " جنيه",
         }
     )
+    _service_layout_labels(context, margins, gap_mm)
     return render(request, "shop/service_confirm.html", context)
 
 

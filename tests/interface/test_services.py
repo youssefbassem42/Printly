@@ -18,8 +18,10 @@ from shop.adapters.render.print_pdf import (
 from shop.domain.imposition import (
     Constraints,
     ImpositionRequest,
+    ImpositionResult,
     Item,
     Margins,
+    Placement,
     impose,
 )
 
@@ -27,6 +29,8 @@ from shop.domain.imposition import (
 def _make_image(tmp_path: Path, name: str, width_px: int = 200, height_px: int = 200) -> Path:
     img_path = tmp_path / name
     pixmap = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, width_px, height_px), False)
+    # Uninitialised samples are garbage memory; paint it black so ink is detectable.
+    pixmap.clear_with(0)
     pixmap.save(str(img_path))
     return img_path
 
@@ -69,8 +73,8 @@ def test_service_single_form_renders(
     assert 'name="width_cm"' in html
     assert 'name="height_cm"' in html
     assert 'name="copies"' in html
-    assert "قص لتغطية المقاس" in html
-    assert "كامل مع حواف بيضا" in html
+    assert 'name="margin_top_mm"' in html
+    assert 'name="gap_mm"' in html
 
 
 def test_service_multi_form_renders(
@@ -109,7 +113,6 @@ def test_service_single_price_and_sheet_count(
             "height_cm": "7",
             "copies": "13",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "crop",
         },
     )
     assert response.status_code == 200
@@ -139,12 +142,12 @@ def test_service_multi_price_and_sheet_count(
             "width_cm": "10",
             "height_cm": "7",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
         },
     )
     assert response.status_code == 200
     html = response.content.decode("utf-8")
-    assert "كامل مع حواف بيضا" in html
+    assert "الهوامش (مم)" in html
+    assert "الفاصل بين الصور (مم)" in html
     assert "جنيه" in html
 
 
@@ -258,7 +261,6 @@ def test_service_run_recorded_in_database(
             "height_cm": "7",
             "copies": "5",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "crop",
         },
     )
     assert response.status_code == 200
@@ -278,35 +280,47 @@ def test_service_run_recorded_in_database(
     assert run.image_count == 1
     assert run.width_cm == 10
     assert run.height_cm == 7
-    assert run.fit_mode == "crop"
+    assert run.margin_top_mm == 4
+    assert run.margin_right_mm == 4
+    assert run.margin_bottom_mm == 4
+    assert run.margin_left_mm == 4
+    assert run.gap_mm == 2
     assert run.sheet_count >= 1
     assert run.paper_type == paper
     assert run.user == "operator"
 
 
-def test_fit_mode_is_default(
+def test_layout_fields_default_to_shop_settings(
     operator_client: Client,
     shop_data: dict[str, object],
     tmp_path: Path,
 ) -> None:
+    """With no margins typed, the shop's service defaults fill the fields and the layout."""
     paper = shop_data["thick_paper"]
     assert isinstance(paper, PaperType)
     img_path = _make_image(tmp_path, "default.png")
 
-    # Submit without specifying fit_mode → should default to "fit"
+    response = operator_client.get(reverse("shop:service_single"))
+    assert response.status_code == 200
+    html = response.content.decode("utf-8")
+    for field in ("margin_top_mm", "margin_right_mm", "margin_bottom_mm", "margin_left_mm"):
+        assert f'name="{field}"' in html
+    assert 'name="gap_mm"' in html
+
     response = operator_client.post(
         reverse("shop:service_single"),
         {
             "design_file": _uploaded_file(img_path),
             "width_cm": "10",
             "height_cm": "7",
-            "copies": "1",
+            "copies": "16",
             "paper_type_id": str(paper.pk),
         },
     )
     assert response.status_code == 200
     html = response.content.decode("utf-8")
-    assert "كامل مع حواف بيضا" in html
+    # 4 mm margins, 2 mm gap: 472x322 usable, (472+2)//(100+2)=4, (322+2)//(70+2)=4
+    assert "4 × 4 = 16" in html  # noqa: RUF001
 
 
 def test_service_uses_service_defaults_margin_4_gap_2(
@@ -367,7 +381,6 @@ def test_grid_info_for_60_images_70x110(
             "height_cm": "11",
             "copies": "60",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
         },
     )
     assert response.status_code == 200
@@ -380,14 +393,15 @@ def test_grid_info_for_60_images_70x110(
     assert "آخر ورقة بها" in html and "12" in html
 
 
-def test_service_run_records_fit_mode(
+def test_service_run_records_the_margins_it_used(
     operator_client: Client,
     shop_data: dict[str, object],
     tmp_path: Path,
 ) -> None:
+    """The run keeps the numbers the layout was built with, not the shop defaults."""
     paper = shop_data["thick_paper"]
     assert isinstance(paper, PaperType)
-    img_path = _make_image(tmp_path, "fitmode.png")
+    img_path = _make_image(tmp_path, "margins.png")
 
     response = operator_client.post(
         reverse("shop:service_single"),
@@ -397,7 +411,11 @@ def test_service_run_records_fit_mode(
             "height_cm": "7",
             "copies": "1",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
+            "margin_top_mm": "8",
+            "margin_right_mm": "12",
+            "margin_bottom_mm": "5",
+            "margin_left_mm": "6",
+            "gap_mm": "3",
         },
     )
     assert response.status_code == 200
@@ -406,15 +424,142 @@ def test_service_run_records_fit_mode(
 
     run = ServiceRun.objects.first()
     assert run is not None
-    assert run.fit_mode == "fit"
+    assert run.margin_top_mm == 8
+    assert run.margin_right_mm == 12
+    assert run.margin_bottom_mm == 5
+    assert run.margin_left_mm == 6
+    assert run.gap_mm == 3
 
 
-def test_service_pdf_fit_mode_renders(
+def test_service_margins_change_the_capacity(
     operator_client: Client,
     shop_data: dict[str, object],
     tmp_path: Path,
 ) -> None:
-    """PDF design in fit mode produces a readable PDF with scaled pages."""
+    """A wide left margin costs a column, and the summary says so."""
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    img_path = _make_image(tmp_path, "wide.png")
+
+    # 100x70 cards, 4 mm margins, 2 mm gap -> 4 x 4 = 16 per sheet
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(img_path),
+            "width_cm": "10",
+            "height_cm": "7",
+            "copies": "16",
+            "paper_type_id": str(paper.pk),
+        },
+    )
+    assert "4 × 4 = 16" in response.content.decode("utf-8")  # noqa: RUF001
+
+    # 60 mm on the left leaves 412 mm usable: (412+2)//(100+2)=4 -> still 4, so
+    # push it to 80 mm: (392+2)//(100+2)=3 -> 3 columns.
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(img_path),
+            "width_cm": "10",
+            "height_cm": "7",
+            "copies": "16",
+            "paper_type_id": str(paper.pk),
+            "margin_left_mm": "80",
+        },
+    )
+    html = response.content.decode("utf-8")
+    assert "3 × 4 = 12" in html  # noqa: RUF001
+    assert "الأوراق" in html
+
+
+def test_service_gap_changes_the_capacity(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """A wider gap costs a column: 2 mm gives 4, 20 mm gives 3."""
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    img_path = _make_image(tmp_path, "gap.png")
+
+    payload = {
+        "design_file": _uploaded_file(img_path),
+        "width_cm": "10",
+        "height_cm": "7",
+        "copies": "16",
+        "paper_type_id": str(paper.pk),
+    }
+    response = operator_client.post(reverse("shop:service_single"), payload)
+    assert "4 × 4 = 16" in response.content.decode("utf-8")  # noqa: RUF001
+
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {**payload, "design_file": _uploaded_file(img_path), "gap_mm": "20"},
+    )
+    html = response.content.decode("utf-8")
+    # usable 472: (472+20)//(100+20) = 4 columns; rows (322+20)//(70+20) = 3
+    assert "4 × 3 = 12" in html  # noqa: RUF001
+
+
+def test_service_rejects_an_unusable_margin(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    img_path = _make_image(tmp_path, "bad.png")
+
+    for value, expected in (
+        ("-1", "لا يقبل قيمة سالبة"),
+        ("abc", "غير صالح"),
+        ("300", "أكبر من الحد المسموح"),
+    ):
+        response = operator_client.post(
+            reverse("shop:service_single"),
+            {
+                "design_file": _uploaded_file(img_path),
+                "width_cm": "10",
+                "height_cm": "7",
+                "copies": "1",
+                "paper_type_id": str(paper.pk),
+                "margin_top_mm": value,
+            },
+        )
+        assert response.status_code == 200
+        assert expected in response.content.decode("utf-8"), value
+
+
+def test_service_rejects_a_gap_below_the_cut_minimum(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+    img_path = _make_image(tmp_path, "smallgap.png")
+
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(img_path),
+            "width_cm": "10",
+            "height_cm": "7",
+            "copies": "1",
+            "paper_type_id": str(paper.pk),
+            "gap_mm": "1",
+        },
+    )
+    assert response.status_code == 200
+    assert "الفاصل لازم يكون" in response.content.decode("utf-8")
+
+
+def test_pdf_design_fills_its_box(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """A PDF design fills the card box too: black page edges, no white letterbox."""
     from shop.adapters.render.print_pdf import render_print_file
     from shop.domain.imposition import (
         Constraints,
@@ -427,12 +572,13 @@ def test_service_pdf_fit_mode_renders(
     paper = shop_data["thick_paper"]
     assert isinstance(paper, PaperType)
 
-    # Create a multi-page PDF design
+    # A PDF design page painted solid black, so any blank paper shows up as white.
     pdf_path = tmp_path / "design.pdf"
     doc = fitz.open()
-    doc.new_page(width=70 * 72 / 25.4, height=110 * 72 / 25.4)
-    doc.new_page(width=70 * 72 / 25.4, height=110 * 72 / 25.4)
+    page = doc.new_page(width=70 * 72 / 25.4, height=110 * 72 / 25.4)
+    page.draw_rect(page.rect, color=None, fill=(0, 0, 0))
     doc.save(str(pdf_path))
+    doc.close()
 
     sheet_size = composition.active_sheet_size()
     assert sheet_size is not None
@@ -441,14 +587,8 @@ def test_service_pdf_fit_mode_renders(
         ImpositionRequest(
             sheet_width_mm=int(sheet_size.width_mm),
             sheet_height_mm=int(sheet_size.height_mm),
-            items=[
-                Item(design_id=1, width_mm=70, height_mm=110, quantity=2),
-                Item(design_id=2, width_mm=70, height_mm=110, quantity=1),
-            ],
-            constraints=Constraints(
-                margins_mm=Margins(4, 4, 4, 4),
-                gap_mm=2,
-            ),
+            items=[Item(design_id=1, width_mm=70, height_mm=110, quantity=2)],
+            constraints=Constraints(margins_mm=Margins(4, 4, 4, 4), gap_mm=2),
             algorithm_version="grid-v2",
         ),
     )
@@ -459,65 +599,99 @@ def test_service_pdf_fit_mode_renders(
         str(out_path),
         int(sheet_size.width_mm),
         int(sheet_size.height_mm),
-        fit_mode="fit",
-        design_paths={1: str(pdf_path), 2: str(pdf_path)},
+        design_paths={1: str(pdf_path)},
     )
     assert rendered.is_file()
 
-    # Verify the output PDF is valid and has pages
     out_doc = fitz.open(str(rendered))
-    assert out_doc.page_count >= 1
-    out_doc.close()
+    try:
+        out_page = out_doc[0]
+        _assert_cards_fully_covered(out_page, result.sheets[0].placements)
+        _assert_gaps_blank(out_page, result.sheets[0].placements)
+    finally:
+        out_doc.close()
 
 
-def _assert_rects_inside_boxes(page, placements_sizes):
-    """Assert every drawn image rect is inside its placement box and aspect matches source.
-
-    placements_sizes: list of (placement, source_width_px, source_height_px).
-    """
-    infos = page.get_image_info()
-    assert len(infos) == len(placements_sizes), (len(infos), len(placements_sizes))
-    used = [False] * len(infos)
-    for placement, sw, sh in placements_sizes:
-        x_mm, y_mm = placement.x_mm, placement.y_mm
-        w_mm, h_mm = placement.width_mm, placement.height_mm
-        source_ar = sh / sw if placement.rotated else sw / sh
-        exp_cx = x_mm + w_mm / 2
-        exp_cy = y_mm + h_mm / 2
-        best_i, best_dist = None, float("inf")
-        for i, info in enumerate(infos):
-            if used[i]:
-                continue
-            b = info["bbox"]
-            cx = (b[0] + b[2]) / 2 * _MM_PER_INCH / _POINTS_PER_INCH
-            cy = (b[1] + b[3]) / 2 * _MM_PER_INCH / _POINTS_PER_INCH
-            dist = abs(cx - exp_cx) + abs(cy - exp_cy)
-            if dist < best_dist:
-                best_dist, best_i = dist, i
-        assert best_i is not None
-        used[best_i] = True
-        b = infos[best_i]["bbox"]
-        x0, y0, x1, y1 = (v * _MM_PER_INCH / _POINTS_PER_INCH for v in b)
-        assert x0 >= x_mm - 0.5, f"x0 {x0:.2f} < {x_mm}"
-        assert y0 >= y_mm - 0.5, f"y0 {y0:.2f} < {y_mm}"
-        assert x1 <= x_mm + w_mm + 0.5, f"x1 {x1:.2f} > {x_mm + w_mm}"
-        assert y1 <= y_mm + h_mm + 0.5, f"y1 {y1:.2f} > {y_mm + h_mm}"
-        drawn_ar = (x1 - x0) / (y1 - y0)
-        assert abs(drawn_ar - source_ar) / source_ar < 0.01, f"ar {drawn_ar:.3f} vs {source_ar:.3f}"
+def _page_pixmap(page: fitz.Page, dpi: int = 150) -> fitz.Pixmap:
+    return page.get_pixmap(dpi=dpi)
 
 
-def _render_service_fit_sheet(
-    tmp_path,
-    width_mm,
-    height_mm,
-    quantity,
-    margins,
-    gap_mm,
-    img_px=(864, 1152),
-    rotation_allowed=True,
-):
-    """Build and render one fit-mode grid-v2 sheet; return (result, pdf_path, img_px)."""
+def _ink_at(pixmap: fitz.Pixmap, x_mm: float, y_mm: float, dpi: int = 150) -> bool:
+    scale = dpi / 25.4
+    x = min(pixmap.width - 1, max(0, int(x_mm * scale)))
+    y = min(pixmap.height - 1, max(0, int(y_mm * scale)))
+    return bool(pixmap.pixel(x, y) != (255, 255, 255))
+
+
+def _assert_cards_fully_covered(
+    page: fitz.Page, placements: list[Placement], dpi: int = 150
+) -> None:
+    """Every card is covered edge to edge: no blank paper inside its box."""
+    pixmap = _page_pixmap(page, dpi)
+    for placement in placements:
+        probes = (
+            (placement.x_mm + 0.6, placement.y_mm + 0.6),
+            (placement.x_mm + placement.width_mm - 0.6, placement.y_mm + 0.6),
+            (placement.x_mm + 0.6, placement.y_mm + placement.height_mm - 0.6),
+            (
+                placement.x_mm + placement.width_mm - 0.6,
+                placement.y_mm + placement.height_mm - 0.6,
+            ),
+            (
+                placement.x_mm + placement.width_mm / 2,
+                placement.y_mm + placement.height_mm / 2,
+            ),
+        )
+        for x_mm, y_mm in probes:
+            assert _ink_at(pixmap, x_mm, y_mm, dpi), (
+                f"card at ({placement.x_mm}, {placement.y_mm}) leaves blank paper "
+                f"at ({x_mm:.1f}, {y_mm:.1f})"
+            )
+
+
+def _assert_gaps_blank(
+    page: fitz.Page, placements: list[Placement], dpi: int = 150
+) -> None:
+    """The paper between two neighbouring cards stays blank: nothing bleeds out."""
+    pixmap = _page_pixmap(page, dpi)
+    checked = 0
+    for first in placements:
+        right = first.x_mm + first.width_mm
+        neighbours = [
+            other
+            for other in placements
+            if other is not first
+            and abs(other.y_mm - first.y_mm) <= 0.01
+            and other.x_mm >= right - 0.01
+        ]
+        if not neighbours:
+            continue
+        second = min(neighbours, key=lambda other: other.x_mm)
+        if second.x_mm - right > 10:
+            continue
+        if True:
+            mid_x = (right + second.x_mm) / 2
+            mid_y = first.y_mm + first.height_mm / 2
+            assert not _ink_at(pixmap, mid_x, mid_y, dpi), (
+                f"ink bleeds into the gap at ({mid_x:.1f}, {mid_y:.1f})"
+            )
+            checked += 1
+    assert checked > 0, "no neighbouring cards found to check the gap"
+
+
+def _render_service_sheet(
+    tmp_path: Path,
+    width_mm: int,
+    height_mm: int,
+    quantity: int,
+    margins: tuple[int, int, int, int],
+    gap_mm: int,
+    img_px: tuple[int, int] = (864, 1152),
+    rotation_allowed: bool = True,
+) -> tuple[ImpositionResult, str, tuple[int, int]]:
+    """Build and render one grid-v2 service sheet; return (result, pdf_path, img_px)."""
     pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, img_px[0], img_px[1]), False)
+    pix.clear_with(0)
     img_path = tmp_path / "img.png"
     pix.save(str(img_path))
     req = ImpositionRequest(
@@ -537,9 +711,7 @@ def _render_service_fit_sheet(
     )
     result = impose(req)
     out = tmp_path / "out.pdf"
-    render_print_file(
-        result, str(out), 480, 330, fit_mode="fit", design_paths={1: str(img_path)}
-    )
+    render_print_file(result, str(out), 480, 330, design_paths={1: str(img_path)})
     return result, str(out), img_px
 
 
@@ -551,20 +723,20 @@ def _render_service_fit_sheet(
         (148, 210, (6, 6, 6, 6), 3, 2, 2),  # shop margins, rotates
     ],
 )
-def test_rotated_fit_rects_stay_inside_boxes(
-    operator_client,
-    shop_data,
-    tmp_path,
-    width_mm,
-    height_mm,
-    margins,
-    gap_mm,
-    expected_cols,
-    expected_rows,
+def test_rotated_designs_fill_their_boxes(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+    width_mm: int,
+    height_mm: int,
+    margins: tuple[int, int, int, int],
+    gap_mm: int,
+    expected_cols: int,
+    expected_rows: int,
 ) -> None:
     del operator_client, shop_data
     quantity = expected_cols * expected_rows
-    result, pdf_path, img_px = _render_service_fit_sheet(
+    result, pdf_path, _img_px = _render_service_sheet(
         tmp_path, width_mm, height_mm, quantity, margins, gap_mm
     )
     assert result.sheet_count == 1
@@ -572,10 +744,12 @@ def test_rotated_fit_rects_stay_inside_boxes(
     placement = result.sheets[0].placements[0]
     assert placement.rotated is True
     doc = fitz.open(pdf_path)
-    page = doc[0]
-    placements_sizes = [(p, img_px[0], img_px[1]) for p in result.sheets[0].placements]
-    _assert_rects_inside_boxes(page, placements_sizes)
-    doc.close()
+    try:
+        page = doc[0]
+        _assert_cards_fully_covered(page, result.sheets[0].placements)
+        _assert_gaps_blank(page, result.sheets[0].placements)
+    finally:
+        doc.close()
 
 
 def test_60_images_70x110_service_fit(
@@ -592,7 +766,7 @@ def test_60_images_70x110_service_fit(
     assert grid["sheets_needed"] == 5
     assert grid["last_sheet_count"] == 12
 
-    result, pdf_path, img_px = _render_service_fit_sheet(
+    result, pdf_path, _img_px = _render_service_sheet(
         tmp_path, 70, 110, 60, (4, 4, 4, 4), 2, rotation_allowed=False
     )
     assert result.sheet_count == 5
@@ -601,67 +775,96 @@ def test_60_images_70x110_service_fit(
 
     doc = fitz.open(pdf_path)
     try:
-        for sheet in result.sheets:
+        for sheet in (result.sheets[0], result.sheets[-1]):
             page = doc[sheet.index]
-            placements_sizes = [(p, img_px[0], img_px[1]) for p in sheet.placements]
-            _assert_rects_inside_boxes(page, placements_sizes)
+            _assert_cards_fully_covered(page, sheet.placements)
+            _assert_gaps_blank(page, sheet.placements)
     finally:
         doc.close()
 
 
-def test_service_page1_render_no_overlap_within_margin(tmp_path: Path) -> None:
-    """Render page one of the 60-image run to PNG and verify visually.
-
-    No image may touch another, and none may cross the 4 mm sheet margin.
-    """
-    result, _pdf_path, _img_px = _render_service_fit_sheet(
+def test_service_sheet_leaves_the_paper_between_cards_blank(tmp_path: Path) -> None:
+    """60 cards at 70x110: every card covered edge to edge, gaps and margins blank."""
+    result, pdf_path, _img_px = _render_service_sheet(
         tmp_path, 70, 110, 60, (4, 4, 4, 4), 2
     )
     assert result.sheet_count == 4
-
-    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 864, 1152), False)
-    img_path = tmp_path / "img.png"
-    pix.save(str(img_path))
-    req = ImpositionRequest(
-        sheet_width_mm=480,
-        sheet_height_mm=330,
-        items=[Item(design_id=1, width_mm=70, height_mm=110, quantity=60)],
-        constraints=Constraints(margins_mm=Margins(4, 4, 4, 4), gap_mm=2),
-        algorithm_version="grid-v2",
-    )
-    result = impose(req)
-    out_path = tmp_path / "page1.pdf"
-    render_print_file(
-        result, str(out_path), 480, 330, fit_mode="fit", design_paths={1: str(img_path)}
-    )
-    png_path = tmp_path / "service-page1.png"
-    doc = fitz.open(str(out_path))
+    doc = fitz.open(pdf_path)
     try:
         page = doc[0]
-        page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False).save(str(png_path))
-        assert png_path.is_file()
+        _assert_cards_fully_covered(page, result.sheets[0].placements)
+        _assert_gaps_blank(page, result.sheets[0].placements)
 
-        infos = page.get_image_info()
-        boxes = []
-        for info in infos:
-            b = info["bbox"]
-            x0, y0, x1, y1 = (v * _MM_PER_INCH / _POINTS_PER_INCH for v in b)
-            # None may cross the 4 mm sheet margin.
-            assert x0 >= 4 - 0.5, f"x0 {x0:.2f} crosses left margin"
-            assert y0 >= 4 - 0.5, f"y0 {y0:.2f} crosses top margin"
-            assert x1 <= 480 - 4 + 0.5, f"x1 {x1:.2f} crosses right margin"
-            assert y1 <= 330 - 4 + 0.5, f"y1 {y1:.2f} crosses bottom margin"
-            boxes.append((x0, y0, x1, y1))
-        # No two images may touch or overlap.
-        for i in range(len(boxes)):
-            for j in range(i + 1, len(boxes)):
-                a = boxes[i]
-                b = boxes[j]
-                assert (
-                    a[2] <= b[0] + 0.5
-                    or b[2] <= a[0] + 0.5
-                    or a[3] <= b[1] + 0.5
-                    or b[3] <= a[1] + 0.5
-                ), f"images {i} and {j} touch: {a} vs {b}"
+        pixmap = _page_pixmap(page)
+        for y_mm in (10.0, 100.0, 200.0, 320.0):
+            for x_mm in (1.0, 479.0):
+                assert not _ink_at(pixmap, x_mm, y_mm), f"ink in the side margin at {x_mm}"
+        for x_mm in (250.0, 300.0, 400.0):
+            assert not _ink_at(pixmap, x_mm, 1.0), "ink in the top margin"
+            assert not _ink_at(pixmap, x_mm, 329.0), "ink in the bottom margin"
+    finally:
+        doc.close()
+
+
+def test_15x10_cards_fill_exactly_nine_per_sheet(
+    operator_client: Client,
+    shop_data: dict[str, object],
+    tmp_path: Path,
+) -> None:
+    """The case he measured: 15 x 10 cm cards come out 150 x 100 mm, nine per sheet."""
+    paper = shop_data["thick_paper"]
+    assert isinstance(paper, PaperType)
+
+    # A portrait source, like the file he printed: 466 x 658 px.
+    img_path = _make_image(tmp_path, "card-15x10.png", 466, 658)
+    response = operator_client.post(
+        reverse("shop:service_single"),
+        {
+            "design_file": _uploaded_file(img_path),
+            "width_cm": "15",
+            "height_cm": "10",
+            "copies": "9",
+            "paper_type_id": str(paper.pk),
+        },
+    )
+    assert response.status_code == 200
+    html = response.content.decode("utf-8")
+    # usable 472 x 322, card 150 x 100, gap 2: (472+2)//(150+2)=3, (322+2)//(100+2)=3
+    assert "3 × 3 = 9" in html  # noqa: RUF001
+
+    response = operator_client.post(reverse("shop:service_confirm"), {})
+    assert response.status_code == 200
+
+    run = ServiceRun.objects.first()
+    assert run is not None
+    assert run.sheet_count == 1
+
+    rendered = composition.shop_files_dir() / run.file_path
+    assert rendered.is_file()
+    doc = fitz.open(str(rendered))
+    try:
+        page = doc[0]
+        width_mm = page.rect.width * _MM_PER_INCH / _POINTS_PER_INCH
+        height_mm = page.rect.height * _MM_PER_INCH / _POINTS_PER_INCH
+        assert abs(width_mm - 480) < 0.2, width_mm
+        assert abs(height_mm - 330) < 0.2, height_mm
+
+        expected = composition.compute_service_imposition(
+            width_mm=150,
+            height_mm=100,
+            quantity=9,
+            sheet_width_mm=480,
+            sheet_height_mm=330,
+        )
+        assert expected.sheet_count == 1
+        placements = expected.sheets[0].placements
+        assert len(placements) == 9
+        for placement in placements:
+            assert placement.width_mm == 150
+            assert placement.height_mm == 100
+            assert 4 <= placement.x_mm <= 480 - 4 - 150
+            assert 4 <= placement.y_mm <= 330 - 4 - 100
+        _assert_cards_fully_covered(page, placements)
+        _assert_gaps_blank(page, placements)
     finally:
         doc.close()

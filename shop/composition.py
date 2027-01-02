@@ -1077,7 +1077,8 @@ def create_service_run(
     image_count: int,
     width_cm: int,
     height_cm: int,
-    fit_mode: str,
+    margins: Margins,
+    gap_mm: float,
     sheet_count: int,
     paper_type: PaperType,
     total_piasters: int,
@@ -1092,7 +1093,11 @@ def create_service_run(
             image_count=image_count,
             width_cm=width_cm,
             height_cm=height_cm,
-            fit_mode=fit_mode,
+            margin_top_mm=margins.top_mm,
+            margin_right_mm=margins.right_mm,
+            margin_bottom_mm=margins.bottom_mm,
+            margin_left_mm=margins.left_mm,
+            gap_mm=gap_mm,
             sheet_count=sheet_count,
             paper_type=paper_type,
             total_piasters=total_piasters,
@@ -1113,12 +1118,14 @@ def service_grid_info(
     quantity: int,
     sheet_width_mm: int,
     sheet_height_mm: int,
+    margins: Margins | None = None,
+    gap_mm: float | None = None,
 ) -> dict[str, object]:
-    """Compute grid layout info for a service job using service defaults.
+    """Compute grid layout info for a service job.
 
     Returns columns, rows, capacity per sheet, sheets needed, and the count
-    on the last sheet. Uses service-specific margins (default 4 mm) and gap
-    (default 2 mm).
+    on the last sheet. Uses the margins and gap given for the run, or the
+    service defaults (4 mm margins, 2 mm gap) when none are given.
     """
     result = compute_service_imposition(
         width_mm=width_mm,
@@ -1126,6 +1133,8 @@ def service_grid_info(
         quantity=quantity,
         sheet_width_mm=sheet_width_mm,
         sheet_height_mm=sheet_height_mm,
+        margins=margins,
+        gap_mm=gap_mm,
     )
     first_sheet = result.sheets[0]
     capacity = result.per_sheet_capacity[1]
@@ -1139,9 +1148,9 @@ def service_grid_info(
 
 
 def get_service_margins() -> Margins:
-    """Return the service-specific margins (4 mm each by default)."""
+    """Return the shop's default service margins (4 mm each unless changed)."""
     settings_row = get_shop_settings()
-    margin_mm = int(settings_row.service_margin_mm) if settings_row is not None else 4
+    margin_mm = float(settings_row.service_margin_mm) if settings_row is not None else 4.0
     return Margins(
         top_mm=margin_mm,
         right_mm=margin_mm,
@@ -1150,10 +1159,10 @@ def get_service_margins() -> Margins:
     )
 
 
-def get_service_gap_mm() -> int:
-    """Return the service-specific gap (2 mm by default)."""
+def get_service_gap_mm() -> float:
+    """Return the shop's default service gap (2 mm unless changed)."""
     settings_row = get_shop_settings()
-    return int(settings_row.service_gap_mm) if settings_row is not None else 2
+    return float(settings_row.service_gap_mm) if settings_row is not None else 2.0
 
 
 def compute_service_imposition(
@@ -1162,13 +1171,18 @@ def compute_service_imposition(
     quantity: int,
     sheet_width_mm: int,
     sheet_height_mm: int,
+    margins: Margins | None = None,
+    gap_mm: float | None = None,
 ) -> ImpositionResult:
     """Run grid-v2 imposition for a service job with copies of one image size.
 
-    Uses service-specific margins (default 4 mm) and gap (default 2 mm).
+    Uses the margins and gap given for the run, or the service defaults
+    (4 mm margins, 2 mm gap) when none are given.
     """
-    margins = get_service_margins()
-    gap_mm = get_service_gap_mm()
+    if margins is None:
+        margins = get_service_margins()
+    if gap_mm is None:
+        gap_mm = get_service_gap_mm()
     request = ImpositionRequest(
         sheet_width_mm=sheet_width_mm,
         sheet_height_mm=sheet_height_mm,
@@ -1197,10 +1211,14 @@ def compute_service_multi_imposition(
     height_mm: int,
     sheet_width_mm: int,
     sheet_height_mm: int,
+    margins: Margins | None = None,
+    gap_mm: float | None = None,
 ) -> ImpositionResult:
     """Run grid-v2 imposition for a multi-image service job without rotation."""
-    margins = get_service_margins()
-    gap_mm = get_service_gap_mm()
+    if margins is None:
+        margins = get_service_margins()
+    if gap_mm is None:
+        gap_mm = get_service_gap_mm()
     request = ImpositionRequest(
         sheet_width_mm=sheet_width_mm,
         sheet_height_mm=sheet_height_mm,

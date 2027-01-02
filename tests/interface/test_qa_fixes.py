@@ -118,7 +118,8 @@ def test_board_date_is_arabic(operator_client: Client, shop_data: dict[str, obje
         image_count=1,
         width_cm=10,
         height_cm=7,
-        fit_mode="fit",
+        margins=Margins(4, 4, 4, 4),
+        gap_mm=2,
         sheet_count=1,
         paper_type=paper,
         total_piasters=2000,
@@ -145,13 +146,11 @@ def _service_post(
     height_cm: str = "7",
     copies: str = "1",
     paper_type_id: str,
-    fit_mode: str = "fit",
 ):
     data = {
         "width_cm": width_cm,
         "height_cm": height_cm,
         "paper_type_id": paper_type_id,
-        "fit_mode": fit_mode,
     }
     if service_url == reverse("shop:service_single"):
         data["copies"] = copies
@@ -175,7 +174,6 @@ def test_service_rejects_more_than_300_images(
             "width_cm": "10",
             "height_cm": "7",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
         },
     )
     assert response.status_code == 200
@@ -200,7 +198,6 @@ def test_service_rejects_more_than_5000_copies(
             "height_cm": "7",
             "copies": "5001",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
         },
     )
     assert response.status_code == 200
@@ -227,7 +224,6 @@ def test_service_rejects_more_than_500_sheets(
             "height_cm": "15",
             "copies": "4509",
             "paper_type_id": str(paper.pk),
-            "fit_mode": "fit",
         },
     )
     assert response.status_code == 200

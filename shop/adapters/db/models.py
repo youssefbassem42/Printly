@@ -316,16 +316,16 @@ class ServiceRun(BaseModel):
         SINGLE_IMAGE = "single_image", "رص صورة واحدة"
         MULTI_IMAGE = "multi_image", "رص صور"
 
-    class FitMode(models.TextChoices):
-        CROP = "crop", "قص لتغطية المقاس"
-        FIT = "fit", "كامل مع حواف بيضا"
-
     user = models.CharField(max_length=120)
     service_type = models.CharField(max_length=32, choices=ServiceType.choices)
     image_count = models.PositiveIntegerField()
     width_cm = models.PositiveIntegerField()
     height_cm = models.PositiveIntegerField()
-    fit_mode = models.CharField(max_length=16, choices=FitMode.choices)
+    margin_top_mm = models.FloatField(default=4)
+    margin_right_mm = models.FloatField(default=4)
+    margin_bottom_mm = models.FloatField(default=4)
+    margin_left_mm = models.FloatField(default=4)
+    gap_mm = models.FloatField(default=2)
     sheet_count = models.PositiveIntegerField()
     paper_type = models.ForeignKey(PaperType, on_delete=models.PROTECT, related_name="service_runs")
     total_piasters = models.PositiveIntegerField()

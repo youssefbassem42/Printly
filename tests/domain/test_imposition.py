@@ -108,7 +108,7 @@ def _placements(result_sheets: list[Sheet]) -> list[Placement]:
     return [placement for sheet in result_sheets for placement in sheet.placements]
 
 
-def _axis_gap(first: Placement, second: Placement) -> tuple[int, int]:
+def _axis_gap(first: Placement, second: Placement) -> tuple[float, float]:
     x_gap = max(
         first.x_mm - (second.x_mm + second.width_mm),
         second.x_mm - (first.x_mm + first.width_mm),

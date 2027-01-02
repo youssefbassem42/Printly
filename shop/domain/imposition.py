@@ -8,10 +8,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Margins:
-    top_mm: int
-    right_mm: int
-    bottom_mm: int
-    left_mm: int
+    """Sheet margins in millimetres; the operator may set them to a tenth of a mm."""
+
+    top_mm: float
+    right_mm: float
+    bottom_mm: float
+    left_mm: float
 
 
 @dataclass(frozen=True)
@@ -27,9 +29,9 @@ class Item:
 @dataclass(frozen=True)
 class Constraints:
     margins_mm: Margins
-    gap_mm: int = 3
+    gap_mm: float = 3
     draw_crop_marks: bool = False
-    marks_space_mm: int = 0
+    marks_space_mm: float = 0
 
 
 @dataclass(frozen=True)
@@ -45,19 +47,19 @@ class ImpositionRequest:
 class Placement:
     design_id: int
     sheet_index: int
-    x_mm: int
-    y_mm: int
-    width_mm: int
-    height_mm: int
+    x_mm: float
+    y_mm: float
+    width_mm: float
+    height_mm: float
     rotated: bool
 
 
 @dataclass(frozen=True)
 class CutLine:
     orientation: str
-    position_mm: int
-    from_mm: int
-    to_mm: int
+    position_mm: float
+    from_mm: float
+    to_mm: float
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,7 @@ class ImpositionResult:
     sheet_count: int
     per_sheet_capacity: dict[int, int]
     utilization_percent: float
-    waste_mm2: int
+    waste_mm2: float
     algorithm_version: str
     warnings: list[str]
 
@@ -88,8 +90,8 @@ class UnsupportedRequest(Exception):
 
 @dataclass(frozen=True)
 class _Orientation:
-    width_mm: int
-    height_mm: int
+    width_mm: float
+    height_mm: float
     rotated: bool
     columns: int
     rows: int
@@ -105,16 +107,26 @@ def _ceil_divide(numerator: int, denominator: int) -> int:
     return -(-numerator // denominator)
 
 
-def _axis_capacity(usable_mm: int, size_mm: int, gap_mm: int) -> int:
-    return (usable_mm + gap_mm) // (size_mm + gap_mm)
+_TENTHS = 10
+# Float arithmetic must not cost a card, so capacities are counted in whole tenths.
+_EPSILON_MM = 1e-6
+
+
+def _axis_capacity(usable_mm: float, size_mm: float, gap_mm: float) -> int:
+    usable = round(usable_mm * _TENTHS)
+    size = round(size_mm * _TENTHS)
+    gap = round(gap_mm * _TENTHS)
+    if size <= 0:
+        return 0
+    return (usable + gap) // (size + gap)
 
 
 def _evaluate_orientation(
-    usable_width_mm: int,
-    usable_height_mm: int,
-    width_mm: int,
-    height_mm: int,
-    gap_mm: int,
+    usable_width_mm: float,
+    usable_height_mm: float,
+    width_mm: float,
+    height_mm: float,
+    gap_mm: float,
     rotated: bool,
 ) -> _Orientation:
     columns = _axis_capacity(usable_width_mm, width_mm, gap_mm)
@@ -128,7 +140,7 @@ def _evaluate_orientation(
     )
 
 
-def _validate_request(request: ImpositionRequest) -> tuple[Item, Margins, int, int]:
+def _validate_request(request: ImpositionRequest) -> tuple[Item, Margins, float, float]:
     if request.algorithm_version != "grid-v1":
         raise UnsupportedRequest(f"algorithm_version {request.algorithm_version!r} is unsupported")
     if len(request.items) != 1:
@@ -162,7 +174,7 @@ def _validate_request(request: ImpositionRequest) -> tuple[Item, Margins, int, i
     return item, margins, usable_width_mm, usable_height_mm
 
 
-def _required_gap_mm(item: Item, constraints: Constraints) -> int:
+def _required_gap_mm(item: Item, constraints: Constraints) -> float:
     gap_mm = max(constraints.gap_mm, 2 * item.bleed_mm)
     if constraints.draw_crop_marks:
         gap_mm += constraints.marks_space_mm
@@ -171,9 +183,9 @@ def _required_gap_mm(item: Item, constraints: Constraints) -> int:
 
 def _choose_orientation(
     item: Item,
-    usable_width_mm: int,
-    usable_height_mm: int,
-    gap_mm: int,
+    usable_width_mm: float,
+    usable_height_mm: float,
+    gap_mm: float,
 ) -> _Orientation:
     upright = _evaluate_orientation(
         usable_width_mm,
@@ -244,7 +256,7 @@ def _build_sheet(
     item: Item,
     orientation: _Orientation,
     margins: Margins,
-    gap_mm: int,
+    gap_mm: float,
     sheet_width_mm: int,
     sheet_height_mm: int,
 ) -> Sheet:
@@ -272,7 +284,7 @@ def _build_sheet(
     )
 
 
-def _separated_enough(first: Placement, second: Placement, required_gap_mm: int) -> bool:
+def _separated_enough(first: Placement, second: Placement, required_gap_mm: float) -> bool:
     x_gap = max(
         first.x_mm - (second.x_mm + second.width_mm),
         second.x_mm - (first.x_mm + first.width_mm),
@@ -289,7 +301,7 @@ def _verify_sheet(
     request: ImpositionRequest,
     item: Item,
     margins: Margins,
-    required_gap_mm: int,
+    required_gap_mm: float,
     orientation: _Orientation,
 ) -> int:
     if sheet.index < 0:
@@ -328,10 +340,12 @@ def _verify_sheet(
         ):
             raise ImpossibleLayout("placement dimensions do not match the chosen orientation")
         if (
-            placement.x_mm < margins.left_mm
-            or placement.y_mm < margins.top_mm
-            or placement.x_mm + placement.width_mm > request.sheet_width_mm - margins.right_mm
-            or placement.y_mm + placement.height_mm > request.sheet_height_mm - margins.bottom_mm
+            placement.x_mm < margins.left_mm - _EPSILON_MM
+            or placement.y_mm < margins.top_mm - _EPSILON_MM
+            or placement.x_mm + placement.width_mm
+            > request.sheet_width_mm - margins.right_mm + _EPSILON_MM
+            or placement.y_mm + placement.height_mm
+            > request.sheet_height_mm - margins.bottom_mm + _EPSILON_MM
         ):
             raise ImpossibleLayout("G-4.1: card is outside the usable area")
         if (
@@ -353,7 +367,7 @@ def _verify_result(
     request: ImpositionRequest,
     item: Item,
     margins: Margins,
-    required_gap_mm: int,
+    required_gap_mm: float,
     orientation: _Orientation,
     result: ImpositionResult,
 ) -> None:
@@ -553,7 +567,7 @@ def _verify_grid_v2_result(
     request: ImpositionRequest,
     item: Item,
     margins: Margins,
-    required_gap_mm: int,
+    required_gap_mm: float,
     orientation: _Orientation,
     result: ImpositionResult,
 ) -> None:
@@ -577,7 +591,7 @@ def _verify_sheet_multi_design(
     sheet: Sheet,
     request: ImpositionRequest,
     margins: Margins,
-    required_gap_mm: int,
+    required_gap_mm: float,
     orientation: _Orientation,
     valid_design_ids: set[int],
 ) -> int:
@@ -619,10 +633,12 @@ def _verify_sheet_multi_design(
         ):
             raise ImpossibleLayout("placement dimensions do not match the chosen orientation")
         if (
-            placement.x_mm < margins.left_mm
-            or placement.y_mm < margins.top_mm
-            or placement.x_mm + placement.width_mm > request.sheet_width_mm - margins.right_mm
-            or placement.y_mm + placement.height_mm > request.sheet_height_mm - margins.bottom_mm
+            placement.x_mm < margins.left_mm - _EPSILON_MM
+            or placement.y_mm < margins.top_mm - _EPSILON_MM
+            or placement.x_mm + placement.width_mm
+            > request.sheet_width_mm - margins.right_mm + _EPSILON_MM
+            or placement.y_mm + placement.height_mm
+            > request.sheet_height_mm - margins.bottom_mm + _EPSILON_MM
         ):
             raise ImpossibleLayout("G-4.1: card is outside the usable area")
         if (
